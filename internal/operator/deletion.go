@@ -40,18 +40,22 @@ func (r *Reconciler) finalize(ctx context.Context, o *api.Organization) (ctrl.Re
 }
 func (s *session) delete(ctx context.Context) error {
 	if s.o.Annotations["aep.aenix.io/confirm-delete"] != s.o.Name {
-		return pending("set aep.aenix.io/confirm-delete=%s after removing all ServiceClaims and Components", s.o.Name)
+		return pending("set aep.aenix.io/confirm-delete=%s after removing all ServiceClaims, Components and Projects", s.o.Name)
 	}
 	if e := s.controlPlane(ctx); e != nil {
 		return e
 	}
 	if !s.o.Status.DeletionStarted {
-		components, e := s.cp.list(ctx, ocAPI, "components", s.o.Name)
-		if e != nil && !errors.IsNotFound(e) {
-			return e
-		}
-		if len(components) > 0 {
-			return pending("Component %s/%s blocks deletion", s.o.Name, components[0].GetName())
+		// OpenChoreo keeps a DeploymentPipeline while any Project references it, so
+		// Projects must be gone before teardown starts, not only Components.
+		for _, kind := range []struct{ resource, name string }{{"components", "Component"}, {"projects", "Project"}} {
+			items, e := s.cp.list(ctx, ocAPI, kind.resource, s.o.Name)
+			if e != nil && !errors.IsNotFound(e) {
+				return e
+			}
+			if len(items) > 0 {
+				return pending("%s %s/%s blocks deletion", kind.name, s.o.Name, items[0].GetName())
+			}
 		}
 		for _, t := range Tiers(s.o) {
 			ns := TenantNamespace(s.o.Name, t)

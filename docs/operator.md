@@ -415,7 +415,7 @@ and entity operator pods. External fleet clusters do not receive Strimzi.
 ## Deletion and recovery
 
 Deletion requires `aep.aenix.io/confirm-delete=<organization-name>`. Before starting,
-list Components on aep-cp and ServiceClaims in every existing tier; any object or
+list Components and Projects on aep-cp and ServiceClaims in every existing tier; any object or
 failed read blocks deletion and reports its identity/reason. Retained Postgres or
 Redis applications, and Kafka clusters left in a tier's `aep-kafka` namespace,
 also block deletion to prevent loss through tenant removal.
