@@ -25,7 +25,7 @@ import (
 const (
 	OwnChartRepository         = "oci://ghcr.io/tym83/aep/charts"
 	ComponentTypesChart        = "aep-component-types"
-	ComponentTypesChartVersion = "0.3.0"
+	ComponentTypesChartVersion = "0.4.0"
 	BuildsChart                = "aep-builds"
 	BuildsChartVersion         = "0.3.0"
 )
@@ -48,7 +48,9 @@ func ComponentTypesValues(buildOrganizations []string) M {
 	for _, o := range buildOrganizations {
 		orgs = append(orgs, o)
 	}
-	return M{"buildOrganizations": orgs}
+	// The operator installs OpenChoreo itself here, so it also delivers the
+	// platform baseline the types reference (project type, traits, workflows).
+	return M{"buildOrganizations": orgs, "platformBaseline": true}
 }
 
 // BuildsValues configures aep-builds on aep-cp: one build Workflow per

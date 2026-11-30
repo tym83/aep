@@ -1,0 +1,15 @@
+{{- /*
+  OpenChoreo platform baseline: the default project type, the cluster traits
+  and the build workflows that the AEP component types reference. Files under
+  baseline/ are copied unchanged from openchoreo/openchoreo
+  samples/getting-started/all.yaml (v1.4.0-m.3, Apache-2.0) and read with
+  .Files.Get, so their Argo and CEL expressions are not rendered by Helm.
+  The operator enables it on ControlPlanes it installs; a manually installed
+  aep-cp that applied the getting-started samples keeps it off.
+*/}}
+{{- if .Values.platformBaseline }}
+{{- range $path, $_ := .Files.Glob "baseline/*.yaml" }}
+---
+{{ $.Files.Get $path }}
+{{- end }}
+{{- end }}

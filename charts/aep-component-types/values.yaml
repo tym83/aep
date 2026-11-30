@@ -1,4 +1,7 @@
 # Install once on aep-cp after the OpenChoreo CRDs.
+# OpenChoreo platform baseline (default ClusterProjectType, ClusterTraits and
+# ClusterWorkflows the types reference); see templates/baseline.yaml.
+platformBaseline: false
 types:
   service: true
   worker: true
