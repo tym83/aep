@@ -185,24 +185,31 @@ func (s *session) bootstrap(ctx context.Context, tier string) (*Cluster, error) 
 				return nil, e
 			}
 		}
+		renewed := true
 		if time.Until(expires) < 12*time.Hour {
 			token, expiry, e := requestToken(ctx, c, "aep-operator")
-			if e != nil {
-				return nil, fmt.Errorf("operator token renewal failed; remove owned credential Secret to explicitly rebootstrap: %w", e)
-			}
-			cfg.BearerToken = token
-			if e = s.saveOperatorCredential(ctx, credentialName, cfg, expiry); e != nil {
-				return nil, e
-			}
-			c, e = NewCluster(cfg)
-			if e != nil {
-				return nil, e
+			switch {
+			case rejectedCredential(e):
+				// The token expired or its contract lost the renewal right:
+				// fall through to the super-admin bootstrap below.
+				renewed = false
+			case e != nil:
+				return nil, fmt.Errorf("operator token renewal failed: %w", e)
+			default:
+				cfg.BearerToken = token
+				if e = s.saveOperatorCredential(ctx, credentialName, cfg, expiry); e != nil {
+					return nil, e
+				}
+				if c, e = NewCluster(cfg); e != nil {
+					return nil, e
+				}
 			}
 		}
-		s.tiers[tier] = c
-		return c, nil
-	}
-	if !errors.IsNotFound(err) {
+		if renewed {
+			s.tiers[tier] = c
+			return c, nil
+		}
+	} else if !errors.IsNotFound(err) {
 		return nil, err
 	}
 	// Super-admin is used only to install the bootstrap contract (also when it changes) and mint the initial operator token.

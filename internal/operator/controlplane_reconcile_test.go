@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"math/big"
 	"reflect"
 	"slices"
@@ -627,6 +628,54 @@ func TestControlPlaneTokenRenewalAndContractChange(t *testing.T) {
 	}
 	if _, err := f.r.session(f.cp).identity(f.ctx); err == nil || !strings.Contains(err.Error(), "ownership mismatch") {
 		t.Fatal(err)
+	}
+}
+
+// A renewal refused by the cluster (expired token, lost right) is recovered
+// with the super-admin instead of stalling until someone deletes the Secret.
+func TestControlPlaneRejectedRenewalRebootstraps(t *testing.T) {
+	f := newCPFixture(t)
+	f.seedCluster(0)
+	if _, err := f.r.session(f.cp).identity(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	u, err := f.mgmt.get(f.ctx, "v1", "secrets", "aep-system", "operator-access-cp-default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Object["data"].(map[string]any)["expires"] = encode(time.Now().Add(-time.Hour).Format(time.RFC3339))
+	if _, err := f.mgmtDyn.Resource(gvr("v1", "secrets")).Namespace("aep-system").Update(f.ctx, u, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	refused := 0
+	f.remoteKube.PrependReactor("create", "serviceaccounts", func(a ktesting.Action) (bool, runtime.Object, error) {
+		if a.GetSubresource() != "token" || refused > 0 {
+			return false, nil, nil
+		}
+		refused++
+		return true, nil, apierrors.NewUnauthorized("token expired")
+	})
+	f.remoteDyn.ClearActions()
+	if _, err := f.r.session(f.cp).identity(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if refused != 1 {
+		t.Fatal("renewal with the stored token was not attempted")
+	}
+	u, err = f.mgmt.get(f.ctx, "v1", "secrets", "aep-system", "operator-access-cp-default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	expires, _ := time.Parse(time.RFC3339, dataValue(t, u, "expires"))
+	if time.Until(expires) < 20*time.Hour {
+		t.Fatal("token not reissued", expires)
+	}
+	reinstalled := false
+	for _, a := range f.remoteDyn.Actions() {
+		reinstalled = reinstalled || a.GetResource().Resource == "clusterroles"
+	}
+	if !reinstalled {
+		t.Fatal("contract not reinstalled by the super-admin")
 	}
 }
 

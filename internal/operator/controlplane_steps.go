@@ -150,9 +150,12 @@ func controlPlaneNamespaceRules() []any {
 }
 
 // controlPlaneTokenRules let bootstrap-token remediation inspect kube-system
-// Secrets, as tier contracts do.
+// Secrets, as tier contracts do, and let the identity renew its own token.
 func controlPlaneTokenRules() []any {
-	return []any{rule("", []string{"secrets"}, []string{"list"})}
+	return []any{
+		rule("", []string{"secrets"}, []string{"list"}),
+		M{"apiGroups": []any{""}, "resources": []any{"serviceaccounts/token"}, "resourceNames": []any{controlPlaneOperatorAccount}, "verbs": []any{"create"}},
+	}
 }
 
 // controlPlaneContractRevision identifies the installed identity contract,
@@ -252,24 +255,7 @@ func (s *controlPlaneSession) identity(ctx context.Context) (*Cluster, error) {
 	}
 	stored, e := s.r.Management.get(ctx, "v1", "secrets", s.r.Options.Namespace, s.credentialName())
 	if apierrors.IsNotFound(e) {
-		admin, e := s.admin(ctx)
-		if e != nil {
-			return nil, e
-		}
-		if e = s.installContract(ctx, admin); e != nil {
-			return nil, e
-		}
-		token, expiry, e := requestTokenIn(ctx, admin, controlPlaneOperatorNamespace, controlPlaneOperatorAccount)
-		if e != nil {
-			return nil, e
-		}
-		cfg := rest.AnonymousClientConfig(admin.Config)
-		cfg.BearerToken = token
-		if e = s.saveCredential(ctx, cfg, expiry, revision); e != nil {
-			return nil, e
-		}
-		s.remote, e = s.r.connect(cfg)
-		return s.remote, e
+		return s.rebootstrap(ctx, revision)
 	}
 	if e != nil {
 		return nil, e
@@ -303,8 +289,13 @@ func (s *controlPlaneSession) identity(ctx context.Context) (*Cluster, error) {
 	}
 	if time.Until(expires) < 12*time.Hour {
 		token, expiry, e := requestTokenIn(ctx, c, controlPlaneOperatorNamespace, controlPlaneOperatorAccount)
+		if rejectedCredential(e) {
+			// The token expired or its contract lost the renewal right:
+			// the super-admin reinstalls the contract and mints a new one.
+			return s.rebootstrap(ctx, revision)
+		}
 		if e != nil {
-			return nil, fmt.Errorf("operator token renewal failed; remove owned credential Secret to explicitly rebootstrap: %w", e)
+			return nil, fmt.Errorf("operator token renewal failed: %w", e)
 		}
 		cfg.BearerToken = token
 		if e = s.saveCredential(ctx, cfg, expiry, revision); e != nil {
@@ -316,6 +307,35 @@ func (s *controlPlaneSession) identity(ctx context.Context) (*Cluster, error) {
 	}
 	s.remote = c
 	return c, nil
+}
+
+// rebootstrap installs the identity contract with the super-admin
+// credential and stores a freshly minted token of the scoped identity.
+func (s *controlPlaneSession) rebootstrap(ctx context.Context, revision string) (*Cluster, error) {
+	admin, e := s.admin(ctx)
+	if e != nil {
+		return nil, e
+	}
+	if e = s.installContract(ctx, admin); e != nil {
+		return nil, e
+	}
+	token, expiry, e := requestTokenIn(ctx, admin, controlPlaneOperatorNamespace, controlPlaneOperatorAccount)
+	if e != nil {
+		return nil, e
+	}
+	cfg := rest.AnonymousClientConfig(admin.Config)
+	cfg.BearerToken = token
+	if e = s.saveCredential(ctx, cfg, expiry, revision); e != nil {
+		return nil, e
+	}
+	s.remote, e = s.r.connect(cfg)
+	return s.remote, e
+}
+
+// rejectedCredential reports that the cluster refused the stored identity,
+// so only the super-admin can restore it.
+func rejectedCredential(err error) bool {
+	return apierrors.IsUnauthorized(err) || apierrors.IsForbidden(err)
 }
 
 // contractDrift turns a refusal of the identity into a contract reinstall:
