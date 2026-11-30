@@ -25,3 +25,18 @@ func TestControlPlaneContractCoversClusterWait(t *testing.T) {
 		t.Fatal("control plane identity cannot list kube-system Secrets")
 	}
 }
+
+// The identity renews its own token before expiry; without this right the
+// renewal is refused and the control plane stops after one day.
+func TestControlPlaneContractCoversTokenRenewal(t *testing.T) {
+	for _, r := range controlPlaneTokenRules() {
+		m := r.(M)
+		if slices.Contains(m["resources"].([]any), any("serviceaccounts/token")) && slices.Contains(m["verbs"].([]any), any("create")) {
+			if names, _ := m["resourceNames"].([]any); len(names) != 1 || names[0] != controlPlaneOperatorAccount {
+				t.Fatalf("token renewal must be limited to %s: %v", controlPlaneOperatorAccount, names)
+			}
+			return
+		}
+	}
+	t.Fatal("control plane identity cannot renew its token")
+}
