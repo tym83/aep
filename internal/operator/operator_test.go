@@ -9,6 +9,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"os"
@@ -303,6 +304,25 @@ func TestDeleteBlockedByComponent(t *testing.T) {
 	d := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme(), component)
 	s := &session{o: o, r: &Reconciler{}, cp: &Cluster{Dynamic: d}}
 	if e := s.delete(context.Background()); e == nil || !strings.Contains(e.Error(), "checkout") {
+		t.Fatal(e)
+	}
+	for _, a := range d.Actions() {
+		if a.GetVerb() != "list" {
+			t.Fatal("mutation before preflight", a)
+		}
+	}
+}
+
+// A Project alone blocks deletion: OpenChoreo keeps the deployment pipeline
+// while Projects reference it, which would stall teardown midway.
+func TestDeleteBlockedByProject(t *testing.T) {
+	o := organization()
+	o.Annotations = map[string]string{"aep.aenix.io/confirm-delete": "acme"}
+	project := obj(ocAPI, "Project", "acme", "payments", M{})
+	gv := project.GroupVersionKind().GroupVersion()
+	d := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{gv.WithResource("components"): "ComponentList", gv.WithResource("projects"): "ProjectList"}, project)
+	s := &session{o: o, r: &Reconciler{}, cp: &Cluster{Dynamic: d}}
+	if e := s.delete(context.Background()); e == nil || !strings.Contains(e.Error(), "Project acme/payments") {
 		t.Fatal(e)
 	}
 	for _, a := range d.Actions() {
