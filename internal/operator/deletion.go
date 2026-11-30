@@ -136,12 +136,11 @@ func (s *session) delete(ctx context.Context) error {
 	for i := len(Tiers(s.o)) - 1; i >= 0; i-- {
 		t := Tiers(s.o)[i]
 		ns := TenantNamespace(s.o.Name, t)
-		for _, r := range []string{"helmreleases", "ocirepositories", "helmrepositories"} {
-			av := helmAPI
-			if r != "helmreleases" {
-				av = "source.toolkit.fluxcd.io/v1"
-			}
-			if e = s.deleteOwned(ctx, s.r.Management, av, r, ns); e != nil {
+		if e = s.deleteOwnedReleases(ctx, ns); e != nil {
+			return e
+		}
+		for _, r := range []string{"ocirepositories", "helmrepositories"} {
+			if e = s.deleteOwned(ctx, s.r.Management, "source.toolkit.fluxcd.io/v1", r, ns); e != nil {
 				return e
 			}
 		}
@@ -214,6 +213,42 @@ func (s *session) deleteOwned(ctx context.Context, c *Cluster, av, r, ns string)
 		return pending("waiting for owned %s in %s to be deleted", r, ns)
 	}
 	return nil
+}
+
+// deleteOwnedReleases removes the owned HelmReleases of ns in reverse
+// dependency order: a release goes only after every release that depends on
+// it is gone. Uninstalling a dependency first (kgateway with its CRDs before
+// the data plane) leaves Helm unable to map the dependent release's objects,
+// and its uninstall fails forever.
+func (s *session) deleteOwnedReleases(ctx context.Context, ns string) error {
+	items, e := s.r.Management.resource(helmAPI, "helmreleases", ns).List(ctx, metav1.ListOptions{LabelSelector: OwnerLabel + "=" + string(s.o.UID)})
+	if e != nil {
+		return e
+	}
+	if len(items.Items) == 0 {
+		return nil
+	}
+	needed := map[string]bool{}
+	for _, u := range items.Items {
+		deps, _, _ := unstructured.NestedSlice(u.Object, "spec", "dependsOn")
+		for _, d := range deps {
+			m, _ := d.(map[string]any)
+			name, _ := m["name"].(string)
+			if depNS, _ := m["namespace"].(string); name != "" && (depNS == "" || depNS == ns) {
+				needed[name] = true
+			}
+		}
+	}
+	for i := range items.Items {
+		u := &items.Items[i]
+		if needed[u.GetName()] {
+			continue
+		}
+		if e = s.deleteObject(ctx, s.r.Management, "helmreleases", u); e != nil {
+			return e
+		}
+	}
+	return pending("waiting for owned helmreleases in %s to be deleted", ns)
 }
 func (s *session) deleteNamed(ctx context.Context, c *Cluster, av, r, ns, name string) error {
 	u, e := c.get(ctx, av, r, ns, name)
