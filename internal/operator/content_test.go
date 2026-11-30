@@ -1,6 +1,7 @@
 package operator
 
 import (
+	"os/exec"
 	"reflect"
 	"strings"
 	"testing"
@@ -49,7 +50,7 @@ func TestBuildsValues(t *testing.T) {
 			t.Fatalf("%s: publisherClientId %q, want %q", tc.template, id, tc.want)
 		}
 	}
-	if got := ComponentTypesValues(nil); !reflect.DeepEqual(got, M{"buildOrganizations": []any{}}) {
+	if got := ComponentTypesValues(nil); !reflect.DeepEqual(got, M{"buildOrganizations": []any{}, "platformBaseline": true}) {
 		t.Fatal(got)
 	}
 	if got := oidcTokenURL(api.ControlPlaneOIDC{Issuer: "https://id/realms/aep"}); got != "https://id/realms/aep/protocol/openid-connect/token" {
@@ -94,7 +95,7 @@ func TestControlPlaneContent(t *testing.T) {
 		t.Fatal(c.Message)
 	}
 	// Without builds, no organization needs namespaced types.
-	if got := f.values("aep-cp-aep-component-types"); !reflect.DeepEqual(got, M{"buildOrganizations": []any{}}) {
+	if got := f.values("aep-cp-aep-component-types"); !reflect.DeepEqual(got, M{"buildOrganizations": []any{}, "platformBaseline": true}) {
 		t.Fatal(got)
 	}
 	hr := f.release("aep-cp-aep-component-types")
@@ -115,7 +116,7 @@ func TestControlPlaneContent(t *testing.T) {
 		s.Content.Builds = &api.ControlPlaneBuilds{RegistryHost: "harbor.example.com"}
 	})
 	f.expect("ContentReady", false, "waiting for HelmRelease tenant-aepcp/aep-cp-aep-builds Ready")
-	if got := f.values("aep-cp-aep-component-types"); !reflect.DeepEqual(got, M{"buildOrganizations": []any{"acme"}}) {
+	if got := f.values("aep-cp-aep-component-types"); !reflect.DeepEqual(got, M{"buildOrganizations": []any{"acme"}, "platformBaseline": true}) {
 		t.Fatal(got)
 	}
 	want := M{"plane": "control", "registry": M{"host": "harbor.example.com"}, "organizations": []any{M{"namespace": "acme", "workflowPlane": "nonprod"}},
@@ -220,5 +221,26 @@ func TestControlPlaneContentOwnership(t *testing.T) {
 				t.Fatalf("foreign object taken over: %+v %v", c, u.GetLabels())
 			}
 		})
+	}
+}
+
+// The component types reference the default project type, traits and
+// workflows; a ControlPlane the operator installs must deliver them too.
+func TestComponentTypesChartRendersBaseline(t *testing.T) {
+	out, err := exec.Command("helm", "template", "x", "../../charts/aep-component-types", "--set", "platformBaseline=true").CombinedOutput()
+	if err != nil {
+		t.Fatal(err, string(out))
+	}
+	for _, want := range []string{"kind: ClusterProjectType", "name: health-probes", "name: dockerfile-builder", "{{workflow.parameters.build-args}}"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("rendered baseline lacks %q", want)
+		}
+	}
+	off, err := exec.Command("helm", "template", "x", "../../charts/aep-component-types").CombinedOutput()
+	if err != nil {
+		t.Fatal(err, string(off))
+	}
+	if strings.Contains(string(off), "kind: ClusterProjectType") {
+		t.Error("baseline rendered while disabled")
 	}
 }
