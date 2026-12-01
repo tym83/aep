@@ -173,7 +173,12 @@ also prevent Ready. No password or URI is written to status.
 
 The bridge reads credentials exclusively through TenantSecret, then applies
 `<claim>-conn`, a selectorless `<claim>` Service, and an EndpointSlice using
-field manager `aep-bridge`. The slice targets the backend management Service's
+field manager `aep-bridge`. The bridge has no read access to Secrets in claim
+namespaces: it applies `<claim>-conn` without reading it first, and the
+outputs admission policy of `aep-bridge-appcluster` denies the write unless an existing object
+already carries `aep.aenix.io/managed-by=bridge` and the same
+`aep.aenix.io/claim-uid` annotation, so foreign Secrets and Secrets of a
+recreated claim are never adopted. The slice targets the backend management Service's
 ClusterIP, reachable from pods in the same Cozystack tenant (verified in S1).
 Endpoint drift is corrected and reported as `Degraded=True/EndpointDrift` for
 that reconcile. The next successful reconcile clears it. Credential rotation is

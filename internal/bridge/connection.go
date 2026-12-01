@@ -140,9 +140,25 @@ func outputMeta(c *api.ServiceClaim, name string) metav1.ObjectMeta {
 
 // applyOutputs server-side applies claim outputs, refusing to adopt objects
 // of another claim, and reports whether an EndpointSlice had drifted.
+//
+// Secrets are applied without a prior read so the bridge needs no Secret read
+// access in the application cluster. The outputs admission policy of
+// aep-bridge-appcluster then carries the ownership check: it denies the apply
+// unless an existing Secret already has the bridge management label and the
+// same claim UID annotation.
 func (r *Reconciler) applyOutputs(ctx context.Context, c *api.ServiceClaim, objects ...client.Object) (bool, error) {
 	drift := false
 	for _, obj := range objects {
+		if _, ok := obj.(*corev1.Secret); ok {
+			if e := r.App.Patch(ctx, obj, client.Apply, client.FieldOwner(Manager), client.ForceOwnership); e != nil {
+				// Admission policy denials are reported as Invalid.
+				if errors.IsInvalid(e) {
+					return drift, fmt.Errorf("refusing to adopt %T %s: %w", obj, obj.GetName(), e)
+				}
+				return drift, e
+			}
+			continue
+		}
 		old := obj.DeepCopyObject().(client.Object)
 		e := r.App.Get(ctx, client.ObjectKeyFromObject(obj), old)
 		if e != nil && !errors.IsNotFound(e) {
