@@ -20,9 +20,16 @@
   cert-manager CA issuer requires both certificate and key in `aep-agent-ca`.
   Each tier has its own CA, also stored on management. A later CSR signing flow
   must remove this residual risk; CA rollover is currently manual.
-- **Federation mapping, default SecretStore provisioning and tenant user OIDC RBAC
-  remain manual.** See `docs/operator.md` before deploying. Managed-service backups
-  are covered by [backup policies](backup.md).
+- **Default SecretStore provisioning remains manual.** See `docs/operator.md`
+  before deploying. Managed-service backups are covered by
+  [backup policies](backup.md).
+- **User access needs API servers that trust the AEP realm.** The operator binds
+  the `aep-<org>-<role>` groups in tenant namespaces and tier clusters and maps
+  brokered OIDC/SAML groups into them, but it does not configure OIDC on the
+  management or tier kube-apiservers; a tier cluster in Cozystack `System` OIDC
+  mode trusts only the platform realm. LDAP user federation and social providers
+  have no group mapper; their membership stays manual. See
+  [organization user access](operator.md#organization-user-access).
 - **Kafka state is visible only through ServiceClaim status.** Strimzi runs in
   the tier application cluster, which the read API, portal and MCP evidence
   (management-cluster clients) cannot read; Kafka has no backup integration and

@@ -91,7 +91,10 @@ gatewayHostTemplate: 'cluster-gateway.{{.DashedIP}}.nip.io'
 If enabling operator-managed Keycloak groups, create `keycloak-admin` with
 `username` and `password` keys and set `keycloak.enabled: true`. This integration
 uses the Keycloak base URL and realm separately; it does not provision the realm,
-federation mappings or change-controller OAuth clients.
+its identity provider or change-controller OAuth clients. It grants the groups
+access to the organization's Cozystack tenants and tier clusters, and with
+`keycloak.idpAlias` it maps the external groups of `spec.access` into them; see
+[organization user access](operator.md#organization-user-access).
 
 ```sh
 helm upgrade --install aep-operator charts/aep-operator \

@@ -75,6 +75,10 @@ spec:
             {{- end }}
             {{- if .Values.keycloak.enabled }}
             - {{ printf "--keycloak-credentials-secret=%s" .Values.keycloak.credentialsSecret | quote }}
+            {{- with .Values.keycloak.idpAlias }}
+            - {{ printf "--keycloak-idp-alias=%s" . | quote }}
+            - {{ printf "--keycloak-idp-groups-claim=%s" $.Values.keycloak.idpGroupsClaim | quote }}
+            {{- end }}
             {{- end }}
           {{- if .Values.fleet.enabled }}
           env:
