@@ -217,7 +217,8 @@ explicit `--object` key for unrelated backups. Retention comes from the bucket.
    aep-cp connection only after approving reconciliation. Its organization
    reconciliation recreates DataPlane registration using the long-lived
    per-cluster agent CA in management Secrets; preserve Organization UIDs and
-   CA Secrets. Do not regenerate agent CAs or enable `generateCerts=true`.
+   CA Secrets, which hold the only copy of each CA key and its rotation state.
+   Do not regenerate agent CAs or enable `generateCerts=true`.
    Reconcile gateway SANs, load-balancer/NodePort and inter-tenant CCNP paths:
    the stand needed a reflected gateway Service, and its target NodePort can
    change. Restore controller replicas and then the gateway under observation,

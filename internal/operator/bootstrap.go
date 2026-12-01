@@ -36,12 +36,19 @@ func operatorRules() []any {
 	return []any{
 		rule("", []string{"nodes"}, []string{"list"}),
 		rule("aep.aenix.io", []string{"serviceclaims"}, []string{"list"}),
+		// Approve agent CertificateRequests for the operator's signer only.
+		M{"apiGroups": []any{"cert-manager.io"}, "resources": []any{"signers"}, "resourceNames": []any{agentSignerApproval}, "verbs": []any{"approve"}},
 	}
 }
 func roleScopes(org string) map[string][]any {
 	return map[string][]any{
 		"openchoreo-data-plane": {rule("", []string{"secrets", "configmaps"}, []string{"get", "create", "patch"}),
-			rule("gateway.kgateway.dev", []string{"gatewayparameters"}, []string{"get", "create", "patch"})},
+			rule("gateway.kgateway.dev", []string{"gatewayparameters"}, []string{"get", "create", "patch"}),
+			// Agent certificates: sign requests for the operator's signer and
+			// replace the legacy CA Secret that held the key.
+			rule("cert-manager.io", []string{"certificaterequests"}, []string{"list"}),
+			rule("cert-manager.io", []string{"certificaterequests/status"}, []string{"update"}),
+			M{"apiGroups": []any{""}, "resources": []any{"secrets"}, "resourceNames": []any{agentTrustSecret}, "verbs": []any{"delete"}}},
 		"kube-system": {rule("", []string{"secrets"}, []string{"list"})},
 		// Deletion preflight: retained Kafka clusters block organization removal.
 		kinds.KafkaNamespace: {rule("kafka.strimzi.io", []string{"kafkas"}, []string{"list"})},
@@ -53,7 +60,7 @@ func roleScopes(org string) map[string][]any {
 	}
 }
 
-var bundlePaths = []string{"crd/aep.aenix.io_serviceclaims.yaml", "app-cluster/rbac.yaml", "app-cluster/admission.yaml"}
+var bundlePaths = []string{"crd/aep.aenix.io_serviceclaims.yaml", "app-cluster/agentsigners.yaml", "app-cluster/rbac.yaml", "app-cluster/admission.yaml"}
 
 // contractRevision identifies the bootstrap contract installed in a tier
 // cluster, so a changed contract is reinstalled on clusters bootstrapped by

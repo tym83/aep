@@ -16,10 +16,6 @@
   uses super-admin only for the app-cluster bootstrap and contract upgrades, then scoped SA
   tokens. Flux remote HelmReleases still use `super-admin.svc` as required by the
   current Cozystack delivery contract; hiding it from tenant users remains pending.
-- **Agent CA private key resides in the application cluster.** The verified
-  cert-manager CA issuer requires both certificate and key in `aep-agent-ca`.
-  Each tier has its own CA, also stored on management. A later CSR signing flow
-  must remove this residual risk; CA rollover is currently manual.
 - **Default SecretStore provisioning remains manual.** See `docs/operator.md`
   before deploying. Managed-service backups are covered by
   [backup policies](backup.md).
