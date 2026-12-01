@@ -232,7 +232,7 @@ artifacts:
   ref: oci://ghcr.io/tym83/aep/charts/aep-mcp
   signature: required-at-publish
   version: 0.1.5
-- digest: sha256:b3c6167761d4bc989e404c9a706a0bfa844010d05725833c3de9bb3a280e15fb
+- digest: sha256:21c93ad49ff71f0cf6517e8ace4cb16a100fe32cd6debfcfbb20eb509ae4cd45
   kind: chart
   layout: release/artifacts
   ref: oci://ghcr.io/tym83/aep/charts/aep-operator
@@ -385,5 +385,5 @@ artifacts:
   ref: registry.k8s.io/kubectl
   signature: sha256:77ca989196efec4180f9ece74600f78388bf5dc6b514f0f26a7ecee0562ab8e8
   version: v1.36.0
-inputs: 65ab2d13b4cbff7a47ea33c57cf0d728e4e5466a97cd9faebd60064e829f3548
+inputs: 7395f0f8df85b3ffbcf56dae8120344cff1a2382675724df95f794f9c382f203
 schema: 1
