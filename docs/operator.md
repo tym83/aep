@@ -167,15 +167,17 @@ for future accounting integrations, not billing implementation.
    Its ClusterRole only lists Nodes and ServiceClaims; namespace Roles handle
    data-plane Secrets/ConfigMaps, listing kube-system bootstrap tokens and issuing
    tokens for the two named SAs. Credentials remain on management in owned Secrets.
-5. Generate one ECDSA P-256 CA per tier, valid three years. Store it in
-   `aep-system/agent-ca-<org>-<tier>` and copy cert+key to
-   `openchoreo-data-plane/aep-agent-ca`. Copy the aep-cp gateway CA **certificate**
+5. Generate one ECDSA P-256 CA per tier, valid three years, and keep it only
+   in `aep-system/agent-ca-<org>-<tier>` on management; see
+   [agent certificates](#agent-certificates-and-ca-rotation). The tier receives
+   the CA **certificates** in `openchoreo-data-plane/aep-agent-ca` (`ca.crt`).
+   Copy the aep-cp gateway CA **certificate**
    into `cluster-gateway-ca` ConfigMap. Install OCI sources and remote HelmReleases
    for kgateway-crds/ kgateway v2.3.11 and openchoreo-data-plane 1.4.0-m.3 (into
    `openchoreo-data-plane`) and strimzi-kafka-operator 0.50.0 (into `aep-kafka`,
    with CRDs replaced on upgrade), with explicit dependencies, Cozystack sharding/target labels and the requested
-   `super-admin.svc` kubeconfig reference. Agent certificates use the persistent
-   CA; plane IDs are `<org>-<tier>`. Flux release readiness and actual DataPlane
+   `super-admin.svc` kubeconfig reference. Agent certificates are signed by the
+   operator with the tier CA; plane IDs are `<org>-<tier>`. Flux release readiness and actual DataPlane
    `status.agentConnection.connected` are both required.
 6. Create the labeled organization namespace, namespaced DataPlanes, Environments
    and ordered default DeploymentPipeline on aep-cp. Its root must be nonprod.
@@ -508,8 +510,72 @@ mappers remain for audit and cleanup by an administrator.
 If an operator token expires during a long outage, remove only the matching owned
 `operator-access-<org>-<tier>` Secret to explicitly request super-admin bootstrap
 again. Never delete an agent CA Secret as a routine retry: that changes trust.
-Back up these CA Secrets and monitor CA expiry; reconciliation stops within 30 days
-of expiration to require a planned trust rotation.
+Back up these CA Secrets; they hold the only copy of each CA key.
+
+## Agent certificates and CA rotation
+
+The cluster agent of a tier authenticates to the aep-cp cluster gateway with a
+client certificate signed by the tier's agent CA. The CA key stays on
+management in `aep-system/agent-ca-<org>-<tier>`; the tier cluster never
+receives it, so an administrator of the tier cannot mint agent identities.
+
+**Signing.** The operator delivers the openchoreo-data-plane chart with a Flux
+post-renderer that removes the chart's CA Issuer and points the agent
+Certificate `cluster-agent-dataplane-tls` at the issuer
+`AgentSigner/agent` (group `aep.aenix.io`). No controller in the tier serves
+that issuer; its CRD, installed with the bootstrap contract, only lets
+cert-manager resolve the signer name. On every reconcile the operator lists
+CertificateRequests in `openchoreo-data-plane`, and for each open request of
+that issuer it either approves and signs it or denies it. A request is signed
+only if all of these hold:
+
+- it belongs to Certificate `cluster-agent-dataplane-tls` and was created by a
+  service account named `cert-manager`;
+- the subject is exactly `CN=<org>-<tier>, O=OpenChoreo`, without other
+  attributes or subject alternative names;
+- the usages are `client auth`, optionally with `digital signature` and
+  `key encipherment`, and the request asks for no CA certificate, no basic
+  constraints with `CA:TRUE`, no extended key usage other than client
+  authentication and no key usage other than digital signature and key
+  encipherment; unknown critical extensions are refused;
+- the key is RSA of at least 2048 bits, ECDSA P-256/P-384 or Ed25519, and the
+  request signature verifies.
+
+The leaf takes its subject and usages from these rules, never from the
+request. Its lifetime is the requested duration capped at 90 days and at the
+CA's expiry. A request approved by another approver is still checked and
+marked failed if it breaks the rules.
+
+The operator's tier credentials gain only what this needs: `list` on
+CertificateRequests and `update` on their status in `openchoreo-data-plane`,
+`approve` on the single signer
+`agentsigners.aep.aenix.io/openchoreo-data-plane.agent`, and `delete` on the
+Secret `aep-agent-ca` for the upgrade below.
+
+**Rotation.** The operator rotates each CA without an outage, and the
+`AgentCAReady` condition of the Organization reports the state of every tier:
+
+1. When a third of the CA lifetime remains (one year for the three-year CA), a
+   new CA is generated and added to the DataPlane `clientCA` bundle and to
+   `aep-agent-ca`; the old CA keeps signing (reason `NextCAStaged`).
+2. Seven days later the new CA starts signing. The old CA certificate stays in
+   the bundle while its key is removed from management (reason
+   `PreviousCATrusted`). Agents move to the new CA at their next renewal.
+3. 91 days after the switch, when every leaf of the old CA has expired, the old
+   certificate leaves the bundle (reason `Active`).
+
+A CA that expires within the seven-day staging period is replaced at once.
+External fleet clusters follow the same lifecycle; their leaf is reissued on
+management as soon as it no longer chains to the signing CA.
+
+**Upgrade from an older operator.** Older releases stored the CA key in the
+tier Secret `aep-agent-ca` (type `kubernetes.io/tls`) for the chart's CA
+Issuer. After the upgrade the operator reinstalls the bootstrap contract once,
+updates the data plane release and signs the agent's new request. It replaces
+the legacy Secret with a certificate-only `Opaque` Secret only when the data
+plane HelmRelease with the post-renderer is Ready and `cluster-agent-tls`
+carries a leaf issued through `AgentSigner` that chains to the tier CA. Until
+then `AgentCAReady` has reason `LegacyKeyInCluster`.
 
 ## Still manual / follow-up
 

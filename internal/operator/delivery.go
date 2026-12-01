@@ -5,6 +5,8 @@ import (
 	"github.com/tym83/aep/internal/kinds"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"strings"
+	"time"
 )
 
 // StrimziChart is the Kafka operator chart; Kafka claims run on it.
@@ -65,24 +67,40 @@ func chartsFor(target ChartTarget) []DeliveryChart {
 // tierCharts are the charts every tier receives through delivery.
 var tierCharts = chartsFor(TargetTier)
 
+// AgentCACondition reports the agent CA lifecycle of every tier.
+const AgentCACondition = "AgentCAReady"
+
 func (s *session) delivery(ctx context.Context) error {
 	var waiting error
+	caReason, caStates, caFailed := "Active", []string{}, false
+	defer func() {
+		if !caFailed && len(caStates) > 0 {
+			setCondition(s.o, AgentCACondition, true, caReason, strings.Join(caStates, "; "))
+		}
+	}()
 	for _, tier := range Tiers(s.o) {
 		c, e := s.bootstrap(ctx, tier)
 		if e != nil {
 			return e
 		}
-		data, e := s.ca(ctx, tier)
+		ca, e := s.ca(ctx, tier)
 		if e != nil {
+			caFailed = true
+			setCondition(s.o, AgentCACondition, false, "Invalid", tier+": "+e.Error())
 			return e
+		}
+		reason, message := ca.state(tier)
+		caStates = append(caStates, message)
+		if caReason == "Active" {
+			caReason = reason
+		}
+		// Sign before anything else can fail: the agent and the release
+		// upgrade wait on these requests.
+		if _, e = signAgentRequests(ctx, c, s.o.Name+"-"+tier, ca, time.Now()); e != nil {
+			return s.contractDrift(ctx, tier, e)
 		}
 		if e = s.deliverMirrorPull(ctx, c); e != nil {
 			return s.contractDrift(ctx, tier, e)
-		}
-		secret := secretObject("openchoreo-data-plane", "aep-agent-ca", data)
-		secret.Object["type"] = "kubernetes.io/tls"
-		if e = c.apply(ctx, s.o, "secrets", secret); e != nil {
-			return e
 		}
 		gatewayCA, e := s.cp.Kube.CoreV1().Secrets("openchoreo-control-plane").Get(ctx, "cluster-gateway-ca", metav1.GetOptions{})
 		if e != nil {
@@ -124,6 +142,14 @@ func (s *session) delivery(ctx context.Context) error {
 				return e
 			}
 		}
+		legacy, e := s.agentTrust(ctx, c, tier, ca)
+		if e != nil {
+			return s.contractDrift(ctx, tier, e)
+		}
+		if legacy {
+			caReason = "LegacyKeyInCluster"
+			caStates = append(caStates, tier+": CA key still in the tier cluster until the agent runs on an operator-signed certificate")
+		}
 		if e = s.deliverGatewayParameters(ctx, c, "openchoreo-data-plane"); e != nil {
 			if _, ok := e.(*pendingError); !ok {
 				return s.contractDrift(ctx, tier, e)
@@ -141,7 +167,11 @@ func deliveryRelease(ns string, ch DeliveryChart, after string, values M) *unstr
 	if after != "" {
 		dependsOn = "aep-" + after
 	}
-	return fluxRelease(ns, "aep-"+ch.Name, "apps", ch, dependsOn, values)
+	hr := fluxRelease(ns, "aep-"+ch.Name, "apps", ch, dependsOn, values)
+	if ch.Name == "openchoreo-data-plane" {
+		hr.Object["spec"].(M)["postRenderers"] = agentDataPlanePostRenderer()
+	}
+	return hr
 }
 
 // fluxRelease is the management HelmRelease name in namespace ns that installs

@@ -29,7 +29,7 @@ func (s *session) openChoreo(ctx context.Context) error {
 		if e != nil {
 			return e
 		}
-		dp := obj(ocAPI, "DataPlane", s.o.Name, t, M{"planeID": s.o.Name + "-" + t, "clusterAgent": M{"clientCA": M{"value": string(data["tls.crt"])}}, "secretStoreRef": M{"name": "default"}, "gateway": M{"ingress": M{"external": M{"name": "gateway-default", "namespace": "openchoreo-data-plane", "http": M{"host": s.o.Name + "-" + t + ".apps.local", "port": int64(80)}}}}})
+		dp := obj(ocAPI, "DataPlane", s.o.Name, t, M{"planeID": s.o.Name + "-" + t, "clusterAgent": M{"clientCA": M{"value": string(data.Bundle())}}, "secretStoreRef": M{"name": "default"}, "gateway": M{"ingress": M{"external": M{"name": "gateway-default", "namespace": "openchoreo-data-plane", "http": M{"host": s.o.Name + "-" + t + ".apps.local", "port": int64(80)}}}}})
 		if e = s.cp.apply(ctx, s.o, "dataplanes", dp); e != nil {
 			return e
 		}

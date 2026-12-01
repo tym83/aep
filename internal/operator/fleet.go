@@ -200,7 +200,7 @@ func (f *FleetReconciler) reconcileFleet(ctx context.Context, ec *api.ExternalCl
 	if e != nil {
 		return e
 	}
-	leaf, e := f.agentLeaf(ctx, o, id, data)
+	leaf, e := f.agentLeaf(ctx, o, id, data.Signing())
 	if e != nil {
 		return e
 	}
@@ -211,7 +211,7 @@ func (f *FleetReconciler) reconcileFleet(ctx context.Context, ec *api.ExternalCl
 	if len(gateway.Data["ca.crt"]) == 0 {
 		return fmt.Errorf("gateway CA missing")
 	}
-	dp := fleetDataPlane(o, ec, data["tls.crt"])
+	dp := fleetDataPlane(o, ec, data.Bundle())
 	if e = s.cp.apply(ctx, o, "dataplanes", dp); e != nil {
 		return e
 	}
