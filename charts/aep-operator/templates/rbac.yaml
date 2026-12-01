@@ -83,7 +83,7 @@ rules:
   # through RoleBindings; bind is limited to exactly these roles.
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [clusterroles]
-    resourceNames: ["cozy:tenant:view", "cozy:tenant:use", "cozy:tenant:admin"]
+    resourceNames: ["cozy:tenant:view", "cozy:tenant:admin"]
     verbs: [bind]
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [roles]

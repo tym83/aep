@@ -27,15 +27,17 @@ type UserGrant struct {
 	Role, Organization, Nonprod, Prod, AppCluster string
 }
 
-// UserGrants is the single mapping of AEP roles to rights. Developers use
-// nonprod and only read prod; approvers and auditors only read; platform
+// UserGrants is the single mapping of AEP roles to rights. Developers, approvers
+// and auditors only read: developers order services and deploy through
+// OpenChoreo, and the Cozystack use level would expose the tenant's admin
+// kubeconfig through tenantsecrets. Platform
 // engineers and organization admins administer. Inside tier clusters only
 // the admin level is writable, mirroring the Cozystack Kubernetes chart, whose
 // oidc.users roles map admin to cluster-admin and view to view: everything else
 // is delivered through OpenChoreo and GitOps. Nobody receives super-admin,
 // which can create tenants.
 var UserGrants = []UserGrant{
-	{Role: "developer", Organization: "view", Nonprod: "use", Prod: "view", AppCluster: "view"},
+	{Role: "developer", Organization: "view", Nonprod: "view", Prod: "view", AppCluster: "view"},
 	{Role: "platform", Organization: "admin", Nonprod: "admin", Prod: "admin", AppCluster: "cluster-admin"},
 	{Role: "approver", Organization: "view", Nonprod: "view", Prod: "view", AppCluster: "view"},
 	{Role: "auditor", Organization: "view", Nonprod: "view", Prod: "view", AppCluster: "view"},

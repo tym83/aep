@@ -61,7 +61,7 @@ func TestTenantAccessBindsGroupsAndPrunes(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	for ns, want := range map[string]string{"tenant-acme": "view", "tenant-acme-nonprod": "use", "tenant-acme-prod": "view"} {
+	for ns, want := range map[string]string{"tenant-acme": "view", "tenant-acme-nonprod": "view", "tenant-acme-prod": "view"} {
 		u := roleBinding(t, mgmt, ns, "aep:developer:"+want)
 		if ref, _, _ := unstructured.NestedString(u.Object, "roleRef", "name"); ref != "cozy:tenant:"+want {
 			t.Fatalf("%s developer bound to %s", ns, ref)

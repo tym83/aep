@@ -243,13 +243,15 @@ Third, the operator grants the AEP groups their rights from one table
 
 | AEP role | `tenant-<org>` | `tenant-<org>-nonprod` | `tenant-<org>-prod` | Tier clusters |
 |---|---|---|---|---|
-| developer | view | use | view | `view` |
+| developer | view | view | view | `view` |
 | platform | admin | admin | admin | `cluster-admin` |
 | approver | view | view | view | `view` |
 | auditor | view | view | view | `view` |
 | admin | admin | admin | admin | `cluster-admin` |
 
-Tenant columns are Cozystack tenant access levels: the operator creates a
+Developers get no Cozystack `use` level: they order services and deploy through
+OpenChoreo, and `use` exposes tenant Secrets that include the application
+cluster's admin kubeconfig. Tenant columns are Cozystack tenant access levels: the operator creates a
 RoleBinding `aep:<role>:<level>` to `ClusterRole/cozy:tenant:<level>` in each
 management namespace, the same roles the Cozystack tenant chart binds to its own
 `tenant-<name>-<level>` groups. Nobody receives `super-admin`, which can create
