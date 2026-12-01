@@ -25,6 +25,12 @@ const ControlPlaneLabel = "aep.aenix.io/control-plane"
 const finalizer = "aep.aenix.io/organization-cleanup"
 
 type M = map[string]any
+
+const (
+	clusterQPS   = 50
+	clusterBurst = 100
+)
+
 type Cluster struct {
 	Dynamic dynamic.Interface
 	Kube    kubernetes.Interface
@@ -34,6 +40,15 @@ type Cluster struct {
 func NewCluster(c *rest.Config) (*Cluster, error) {
 	c = rest.CopyConfig(c)
 	c.Timeout = 30 * 1000000000
+	// client-go defaults to 5 QPS / burst 10. One Organization reconcile issues
+	// hundreds of requests, so the default throttle serialises every
+	// Organization and ControlPlane behind whichever one is reconciling.
+	if c.QPS == 0 {
+		c.QPS = clusterQPS
+	}
+	if c.Burst == 0 {
+		c.Burst = clusterBurst
+	}
 	d, e := dynamic.NewForConfig(c)
 	if e != nil {
 		return nil, e
