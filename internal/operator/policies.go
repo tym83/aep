@@ -52,7 +52,7 @@ func policyValues(o *api.Organization, tier, key string) map[string]M {
 			"features":    M{"policyExceptions": M{"enabled": true, "namespace": "aep-system"}},
 			"rbac":        M{"roles": M{"aggregate": M{"admin": false}}},
 			"openreports": M{"enabled": false, "installCrds": false}},
-		"app-cluster-baseline": {"mode": mode, "organizationUID": string(o.UID), "registries": stringsAny(o.Spec.Policy.Registries), "platformNamespaces": stringsAny(append([]string{"kube-system", "kyverno", "argocd", "aep-system", "openchoreo-data-plane", kinds.KafkaNamespace}, o.Spec.Policy.PlatformNamespaces...)),
+		"app-cluster-baseline": {"mode": mode, "organizationUID": string(o.UID), "registries": stringsAny(o.Spec.Policy.Registries), "platformNamespaces": stringsAny(append([]string{"kube-system", "kyverno", "argocd", "aep-system", "openchoreo-data-plane", kinds.KafkaNamespace, ExternalSecretsNamespace}, o.Spec.Policy.PlatformNamespaces...)),
 			"registryPull": M{"enabled": o.Spec.Policy.RegistryPullSecretRef != nil, "secretName": RegistryPullSecret, "organizationNamespace": o.Name}},
 		"app-cluster-" + tier: {},
 	}

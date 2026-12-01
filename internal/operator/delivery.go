@@ -50,8 +50,11 @@ var charts = []DeliveryChart{
 	{Name: "openchoreo-data-plane", Version: "1.4.0-m.3", URL: "oci://cr.openchoreo.dev/openchoreo/helm-charts/openchoreo-data-plane", Namespace: "openchoreo-data-plane", Target: TargetTier},
 	{Name: StrimziChart, Version: "0.50.0", URL: "oci://quay.io/strimzi-helm/" + StrimziChart, Namespace: kinds.KafkaNamespace, Target: TargetTier},
 	{Name: ControlPlaneChart, Version: ControlPlaneChartVersion, URL: "oci://cr.openchoreo.dev/openchoreo/helm-charts/" + ControlPlaneChart, Namespace: "openchoreo-control-plane", Target: TargetControlPlane},
-	{Name: ExternalSecretsChart, Version: ExternalSecretsChartVersion, URL: "oci://ghcr.io/external-secrets/charts/" + ExternalSecretsChart, Namespace: "external-secrets", Target: TargetControlPlane, LayerSelector: helmChartLayer},
 }
+
+// externalSecretsChart is External Secrets Operator. Every tier receives it
+// on its own, outside the table order, for the default ClusterSecretStore.
+var externalSecretsChart = DeliveryChart{Name: ExternalSecretsChart, Version: ExternalSecretsChartVersion, URL: "oci://ghcr.io/external-secrets/charts/" + ExternalSecretsChart, Namespace: ExternalSecretsNamespace, Target: TargetTier, LayerSelector: helmChartLayer}
 
 // chartsFor returns the generic delivery charts of one target in table order.
 func chartsFor(target ChartTarget) []DeliveryChart {

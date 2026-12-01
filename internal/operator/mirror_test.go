@@ -142,10 +142,10 @@ func TestDeliveryTargets(t *testing.T) {
 			t.Fatal(c)
 		}
 	}
-	if strings.Join(tier, ",") != "kgateway-crds,kgateway,openchoreo-data-plane,"+StrimziChart+",kyverno,argo-cd" {
+	if strings.Join(tier, ",") != "kgateway-crds,kgateway,openchoreo-data-plane,"+StrimziChart+",kyverno,argo-cd,"+ExternalSecretsChart {
 		t.Fatal(tier)
 	}
-	if strings.Join(cp, ",") != ControlPlaneChart+","+ExternalSecretsChart {
+	if strings.Join(cp, ",") != ControlPlaneChart {
 		t.Fatal(cp)
 	}
 	names := []string{}

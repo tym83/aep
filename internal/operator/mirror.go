@@ -28,7 +28,7 @@ func (o Options) chartSource(source *unstructured.Unstructured) error {
 		return err
 	}
 	spec["ref"] = M{"digest": a.Digest}
-	for _, c := range charts {
+	for _, c := range DeliveryCharts() {
 		if c.URL == canonical && c.LayerSelector != nil {
 			spec["layerSelector"] = M{"mediaType": c.LayerSelector.MediaType, "operation": c.LayerSelector.Operation}
 		}
@@ -102,7 +102,8 @@ func DeliveryCharts() []DeliveryChart {
 	return append(append([]DeliveryChart{}, charts...),
 		DeliveryChart{Name: "klusterlet", Version: KlusterletVersion, URL: KlusterletChartOCI, Namespace: "open-cluster-management-agent", Target: TargetFleet},
 		DeliveryChart{Name: "kyverno", Version: KyvernoChartVersion, URL: "oci://ghcr.io/kyverno/charts/kyverno", Namespace: "kyverno", Target: TargetTier},
-		DeliveryChart{Name: "argo-cd", Version: ArgoCDChartVersion, URL: ArgoCDChartOCI, Namespace: "argocd", Target: TargetTier})
+		DeliveryChart{Name: "argo-cd", Version: ArgoCDChartVersion, URL: ArgoCDChartOCI, Namespace: "argocd", Target: TargetTier},
+		externalSecretsChart)
 }
 
 // ReleaseValues is the same chart configuration used by reconciliation, with

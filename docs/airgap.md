@@ -19,14 +19,15 @@ images, the authorization bootstrap hook image `registry.k8s.io/kubectl:v1.36.0`
 `oci://ghcr.io/external-secrets/charts/external-secrets` 2.0.1 with
 `ghcr.io/external-secrets/external-secrets:v2.0.1`. The external-secrets artifact
 carries layers besides the chart, so its Flux source selects the Helm chart layer.
-Thunder and OpenBao are not part of the inventory. Both production and nonproduction policy
+Thunder is not part of the inventory; the control plane OpenBao is a Cozystack
+application whose images come with Cozystack. Both production and nonproduction policy
 bundles are included. ServiceClaim CRDs and bootstrap RBAC are embedded in the
 operator; they do not require a GitHub download. The optional LLM and SRE charts
 (including token-proxy), audit-forwarder, control-plane backup and ITSM bridge
 are included, but model weights must be staged separately on their PVC.
 
 A `ControlPlane` resource installs the OpenChoreo control plane and its content
-charts from the mirror; ESO is inventoried and mirrored but not installed yet.
+charts from the mirror; External Secrets is installed from the mirror in every tier cluster.
 Set a fixed `spec.clusterGateway.host`: the default `nip.io` gateway host needs
 public DNS. The operator resolves the fixed host inside tier clusters; external
 fleet clusters need a corporate DNS record ([operator.md](operator.md#gateway-host-in-air-gaps)).

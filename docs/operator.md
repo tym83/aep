@@ -164,9 +164,11 @@ for future accounting integrations, not billing implementation.
    The credential Secret records the contract revision; when an upgraded
    operator ships a different contract, it reinstalls it once with
    `super-admin.svc`.
-   Its ClusterRole only lists Nodes and ServiceClaims; namespace Roles handle
-   data-plane Secrets/ConfigMaps, listing kube-system bootstrap tokens and issuing
-   tokens for the two named SAs. Credentials remain on management in owned Secrets.
+   Its ClusterRole only lists Nodes and ServiceClaims, manages ClusterSecretStores
+   and reads the service account issuer discovery documents; namespace Roles handle
+   data-plane Secrets/ConfigMaps, listing kube-system bootstrap tokens, issuing
+   tokens for the two named SAs and the secret store ServiceAccount in
+   `external-secrets`. Credentials remain on management in owned Secrets.
 5. Generate one ECDSA P-256 CA per tier, valid three years, and keep it only
    in `aep-system/agent-ca-<org>-<tier>` on management; see
    [agent certificates](#agent-certificates-and-ca-rotation). The tier receives
@@ -205,8 +207,12 @@ for future accounting integrations, not billing implementation.
    rights, and, with `--keycloak-idp-alias`, map the `spec.access` external groups
    into them. Every part is idempotent and reported by `AccessReady`. See
    [organization user access](#organization-user-access).
+10. Install External Secrets Operator in every tier cluster and, on a managed
+    control plane, the `default` ClusterSecretStore that OpenChoreo
+    SecretReferences resolve through (`SecretStoreReady`, see
+    [Data plane secret store](#data-plane-secret-store)).
 
-The eight conditions carry observedGeneration; errors return through the
+The conditions carry observedGeneration; errors return through the
 controller workqueue's exponential backoff. Successful organizations poll every
 minute for external drift and connection changes. Reconciliation never rolls back
 completed resources. aep-cp objects are written through the operator's Kubernetes
@@ -330,10 +336,11 @@ step; a step waits for the previous ones:
 | `NetworkPathsReady` | With `--tenant-egress-workaround`, CCNP `aep-cp-<name>-root-egress` lets the tenant reach root etcd and ingress |
 | `ClusterReady` | Kubernetes `spec.cluster.name` with cert-manager and Gateway API addons, KubernetesNodes `<cluster>-md0`; waits for the control plane, addons and `minReplicas` Ready nodes, with the same remediation as tier clusters |
 | `AccessReady` | With the cluster's super-admin kubeconfig, only once or when the contract changes: ServiceAccount `kube-system/aep-operator`, a ClusterRole for OpenChoreo resources, namespaces, admission policies and RBAC, and a Role in `openchoreo-control-plane`; the token is stored in `<namespace>/operator-access-cp-<name>` and renewed before expiry |
-| `PrerequisitesReady` | Mirror pull secret in `openchoreo-control-plane`, HelmReleases `aep-cp-kgateway-crds` and `aep-cp-kgateway`, GatewayParameters `aep-mirror-pull`. No External Secrets or OpenBao |
+| `PrerequisitesReady` | Mirror pull secret in `openchoreo-control-plane`, HelmReleases `aep-cp-kgateway-crds` and `aep-cp-kgateway`, GatewayParameters `aep-mirror-pull`. aep-cp itself runs no External Secrets |
 | `OpenChoreoReady` | Cozystack Postgres `portal`, its credentials as `openchoreo-control-plane/aep-portal-db` and a selectorless Service `aep-portal-db` whose EndpointSlice points at the management ClusterIP of `postgres-portal-rw`; Secret `backstage-secrets` (session secret generated once and kept, client secret from `spec.oidc.portalClient.secretRef`, unused Jenkins key); optional ConfigMap `aep-oidc-ca`; HelmRelease `aep-cp-openchoreo-control-plane` |
 | `GatewayReady` | Finds the management mirror of `cluster-gateway-external`, takes `spec.clusterGateway.host` or `--gateway-host-template`, adds it to the gateway certificate, restarts `cluster-gateway` once per new certificate serial (annotation `aep.aenix.io/server-cert-serial`) and reports `status.gateway.url` |
 | `IngressReady` | Ingresses `aep-cp-public` (console and API, TLS from `clusterIssuer` or `tlsSecretRef`) and `aep-cp-deny-direct-logs` in the tenant namespace, backed by the mirror of `gateway-default`; waits for the TLS Secret |
+| `SecretsReady` | The data plane secret backend: Cozystack OpenBAO `secrets` (Service `openbao-secrets`) in the tenant namespace, CCNP `aep-cp-<name>-openbao` admitting the operator namespace on port 8200, one-time initialization with a single unseal key share whose key and root token go to `<namespace>/openbao-cp-<name>`, and unsealing whenever OpenBao reports sealed; does not block `Hardened`, see [Data plane secret store](#data-plane-secret-store) |
 | `ContentReady` | The content below; does not block `Hardened` |
 | `Hardened` | Prunes chart-managed broad bootstrap bindings as below, without needing an Organization |
 
@@ -395,8 +402,9 @@ Deleting a ControlPlane requires the annotation
 `aep.aenix.io/confirm-delete=<name>` and is blocked while an Organization
 references it (or would use it as `--default-control-plane` without legacy
 flags). The operator then removes, one layer at a time, the content charts,
-the control plane chart, kgateway, chart sources, Ingresses and the network policy, the cluster,
-the portal database, the tenant and the operator credential. The portal
+the control plane chart, kgateway, chart sources, Ingresses and the network policies, the cluster,
+the OpenBAO application, the portal database, the tenant, the OpenBao keys Secret and the
+operator credential. The portal
 database is kept, and with it the tenant, until the annotation
 `aep.aenix.io/delete-portal-database=true` is set or the database is deleted by
 hand.
@@ -433,6 +441,70 @@ immutable once set. On an Organization that was already reconciled without one,
 the operator accepts a new reference only with the annotation
 `aep.aenix.io/adopt-control-plane=<name>` naming the same ControlPlane;
 otherwise the Organization is `Rejected`.
+
+### Data plane secret store
+
+OpenChoreo resolves a component's SecretReferences through the ClusterSecretStore
+named `default` in its data plane. The operator provides it for every tier
+cluster of an Organization, with External Secrets Operator and a backend in the
+Organization's control plane.
+
+External Secrets Operator 2.0.1 is delivered like the other tier charts:
+OCIRepository and HelmRelease `aep-external-secrets` in the tier tenant
+namespace, released into `external-secrets` from the pinned, mirrored chart,
+with pinned images and the mirror pull secret. It depends on no other release.
+`external-secrets` is a platform namespace for the policy bundles. External
+fleet clusters do not receive it.
+
+The backend is the OpenBao of the ControlPlane (`SecretsReady`). For each tier
+the operator, with that OpenBao's root token, keeps:
+
+- a KV version 2 mount `aep/<org>/<tier>`, one per tier, so tiers and
+  Organizations never share a path;
+- policy `aep-<org>-<tier>-read` (read on `data/*`, read and list on
+  `metadata/*` of that mount) and policy `aep-<org>-<tier>-write` (create,
+  read, update and delete there) for the people who manage the tier's secrets;
+- a JWT auth method at `auth/aep/<org>/<tier>` that validates the tier
+  cluster's service account tokens offline against its issuer and signing keys,
+  which the operator reads from the tier's `/.well-known/openid-configuration`
+  and `/openid/v1/jwks` on every reconciliation, and role `external-secrets`
+  bound to audience `aep-openbao` and subject
+  `system:serviceaccount:external-secrets:aep-secret-store`, issuing 10-minute
+  tokens with the read policy only.
+
+In the tier cluster it creates ServiceAccount
+`external-secrets/aep-secret-store` and ClusterSecretStore `default` (Vault
+provider, KV v2, path `aep/<org>/<tier>`, JWT auth with a token of that
+ServiceAccount). Tier pods cannot resolve management Service names, so the
+store dials `http://<ClusterIP of openbao-secrets>:8200`; CCNPs
+`aep-<org>-secrets-egress` and `aep-<org>-secrets-ingress` admit the
+Organization's tier namespaces to the OpenBao pods on that port only. The
+store holds no credential: External Secrets requests a short-lived token for
+the ServiceAccount at each login, and OpenBao accepts it only for that tier's
+role. A store or ServiceAccount that exists without the Organization's label
+is never adopted.
+
+`SecretStoreReady` is True when every tier's store reports Ready, that is,
+External Secrets has logged in to OpenBao with it. It does not block the
+steps after it, but a failure keeps the Organization `Pending`. On a legacy
+aep-cp the operator still installs External Secrets and reports
+`SecretStoreReady=False` with reason `NoSecretBackend` without holding the
+phase: create `default` by hand there.
+
+To write a tier's secrets, read the root token from
+`aep-system/openbao-cp-<name>`, reach OpenBao through
+`kubectl -n <tenant namespace> port-forward svc/openbao-secrets 8200` and
+issue a scoped token, for example
+`bao token create -policy=aep-acme-prod-write -ttl=8h`; then
+`bao kv put -mount=aep/acme/prod db-password value=...`. A component
+references it with `remoteRef.key: db-password` and `property: value`.
+Deleting an Organization removes its tiers' auth methods, policies and KV
+mounts, with the secrets in them, after its OpenChoreo resources.
+
+Back up `aep-system/openbao-cp-<name>`: it holds the only unseal key and the
+root token. Losing it while OpenBao is sealed loses the stored secrets. If
+OpenBao was initialized but the Secret is missing, `SecretsReady` says so;
+delete OpenBAO `secrets` in the tenant namespace to start over.
 
 ### Gateway host in air gaps
 
@@ -585,9 +657,6 @@ then `AgentCAReady` has reason `LegacyKeyInCluster`.
   service clients (publisher, change), and review of unsafe bindings without
   chart management labels. A legacy aep-cp additionally needs its installation,
   SAN configuration/restart and OIDC by hand.
-- ESO and the `default` ClusterSecretStore/backend on every data plane. The core
-  charts do not provision a secret backend; components needing SecretReference
-  require that prerequisite.
 - CA rollover/CSR signing, decommission workflow, and environment-removal
   migration are follow-ups. Removed
   environments are not pruned automatically; removal requires platform review.

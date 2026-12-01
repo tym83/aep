@@ -36,6 +36,9 @@ type ControlPlaneReconciler struct {
 	Recorder   record.EventRecorder
 	// Connect builds the clients of an aep-cp REST config; nil uses NewCluster.
 	Connect func(*rest.Config) (*Cluster, error)
+	// OpenBaoURL returns the operator's address of the control plane OpenBao
+	// in a tenant namespace; nil uses its in-cluster Service.
+	OpenBaoURL func(namespace string) string
 
 	mu    sync.Mutex
 	state map[types.UID]*controlPlaneMemory
@@ -55,7 +58,7 @@ const ControlPlaneFinalizer = "aep.aenix.io/control-plane-cleanup"
 const DeletePortalDatabaseAnnotation = "aep.aenix.io/delete-portal-database"
 
 // controlPlaneConditionTypes are the conditions of the implemented steps.
-var controlPlaneConditionTypes = []string{"TenantReady", "NetworkPathsReady", "ClusterReady", "AccessReady", "PrerequisitesReady", "OpenChoreoReady", "GatewayReady", "IngressReady", "ContentReady", "Hardened"}
+var controlPlaneConditionTypes = []string{"TenantReady", "NetworkPathsReady", "ClusterReady", "AccessReady", "PrerequisitesReady", "OpenChoreoReady", "GatewayReady", "IngressReady", "SecretsReady", "ContentReady", "Hardened"}
 
 func (r *ControlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	cp := &api.ControlPlane{}
@@ -168,6 +171,8 @@ type controlPlaneSession struct {
 	hardenReason string
 	// contentMessage summarises the delivered content.
 	contentMessage string
+	// secretsMessage reports the secret backend.
+	secretsMessage string
 }
 
 func (r *ControlPlaneReconciler) session(cp *api.ControlPlane) *controlPlaneSession {
@@ -193,6 +198,9 @@ func (s *controlPlaneSession) steps() []reconcileStep {
 		{name: "OpenChoreoReady", run: s.openChoreo},
 		{name: "GatewayReady", run: s.gateway, message: func() string { return s.cp.Status.Gateway.URL }},
 		{name: "IngressReady", run: s.ingress, message: func() string { return s.cp.Status.Endpoints.Console }},
+		// The data plane secret backend, like content, does not block
+		// hardening but holds Ready.
+		{name: "SecretsReady", run: s.secrets, nonBlocking: true, holdsReady: true, message: func() string { return s.secretsMessage }},
 		{name: "ContentReady", run: s.content, nonBlocking: true, holdsReady: true, message: func() string { return s.contentMessage }},
 		{name: "Hardened", run: s.harden, reason: func(error) string { return s.hardenReason }},
 	}

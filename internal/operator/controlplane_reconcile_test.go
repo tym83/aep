@@ -95,6 +95,7 @@ type cpFixture struct {
 	mgmtDyn, remoteDyn   *dynamicfake.FakeDynamicClient
 	mgmtKube, remoteKube *kubefake.Clientset
 	cp                   *api.ControlPlane
+	bao                  *fakeOpenBao
 }
 
 func newCPFixture(t *testing.T, objects ...client.Object) *cpFixture {
@@ -121,6 +122,13 @@ func newCPFixture(t *testing.T, objects ...client.Object) *cpFixture {
 			return &Cluster{Dynamic: f.remoteDyn, Kube: f.remoteKube, Config: cfg}, nil
 		}}
 	f.secret(f.mgmtKube, "aep-system", "aep-portal-client", corev1.SecretTypeOpaque, map[string][]byte{"client-secret": []byte("portal-secret")})
+	f.bao = newFakeOpenBao(t)
+	f.r.OpenBaoURL = func(ns string) string {
+		if ns != cpNS {
+			t.Errorf("OpenBao requested in %s", ns)
+		}
+		return f.bao.URL
+	}
 	return f
 }
 
@@ -304,7 +312,14 @@ func (f *cpFixture) converge() {
 		f.t.Fatal("content must hold Ready", f.cp.Status.Phase)
 	}
 	f.markReady(f.mgmtDyn, helmAPI, "helmreleases", cpNS, "aep-cp-aep-component-types")
+	// The secret backend holds Ready, not hardening, like content.
+	f.expect("SecretsReady", false, "waiting for OpenBAO tenant-aepcp/secrets Ready")
+	if f.cp.Status.Phase != "Pending" {
+		f.t.Fatal("the secret backend must hold Ready", f.cp.Status.Phase)
+	}
+	f.markReady(f.mgmtDyn, appsAPI, "openbaos", cpNS, OpenBaoApplication)
 	f.expect("Ready", true, "Control plane is ready")
+	f.expect("SecretsReady", true, "OpenBao tenant-aepcp/openbao-secrets is unsealed")
 }
 
 // install drives a ControlPlane through every step up to its content.
@@ -710,6 +725,8 @@ func TestControlPlaneDeletion(t *testing.T) {
 		{"kubernetesnodeses", obj(appsAPI, "KubernetesNodes", cpNS, "aepcp-md0", M{})},
 		{"kuberneteses", obj(appsAPI, "Kubernetes", cpNS, "aepcp", M{})},
 		{"postgreses", obj(appsAPI, "Postgres", cpNS, "portal", M{})},
+		{"openbaos", obj(appsAPI, "OpenBAO", cpNS, OpenBaoApplication, M{})},
+		{"secrets", obj("v1", "Secret", "aep-system", "openbao-cp-default", nil)},
 		{"secrets", obj("v1", "Secret", cpNS, "mirror-auth", nil)},
 		{"tenants", obj(appsAPI, "Tenant", "tenant-root", "aepcp", M{})},
 		{"secrets", obj("v1", "Secret", "aep-system", "operator-access-cp-default", nil)},
@@ -779,7 +796,8 @@ func TestControlPlaneDeletion(t *testing.T) {
 	}
 	want := []string{"helmreleases/aep-cp-openchoreo-control-plane", "helmreleases/aep-cp-kgateway", "helmreleases/aep-cp-kgateway-crds",
 		"ocirepositories/aep-cp-kgateway", "ingresses/" + PublicIngress, "ciliumclusterwidenetworkpolicies/aep-cp-default-root-egress",
-		"kubernetesnodeses/aepcp-md0", "kuberneteses/aepcp", "postgreses/portal", "secrets/mirror-auth", "tenants/aepcp", "secrets/operator-access-cp-default"}
+		"kubernetesnodeses/aepcp-md0", "kuberneteses/aepcp", "openbaos/secrets", "postgreses/portal", "secrets/mirror-auth", "tenants/aepcp",
+		"secrets/openbao-cp-default", "secrets/operator-access-cp-default"}
 	if !reflect.DeepEqual(order, want) {
 		t.Fatalf("deletion order\n got %v\nwant %v", order, want)
 	}

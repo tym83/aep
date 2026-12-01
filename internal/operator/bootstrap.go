@@ -38,6 +38,10 @@ func operatorRules() []any {
 		rule("aep.aenix.io", []string{"serviceclaims"}, []string{"list"}),
 		// Approve agent CertificateRequests for the operator's signer only.
 		M{"apiGroups": []any{"cert-manager.io"}, "resources": []any{"signers"}, "resourceNames": []any{agentSignerApproval}, "verbs": []any{"approve"}},
+		// ClusterSecretStore default and the service account issuer keys
+		// that OpenBao validates the store's tokens with.
+		rule("external-secrets.io", []string{"clustersecretstores"}, []string{"get", "create", "patch"}),
+		M{"nonResourceURLs": []any{"/.well-known/openid-configuration", "/openid/v1/jwks"}, "verbs": []any{"get"}},
 	}
 }
 func roleScopes(org string) map[string][]any {
@@ -52,6 +56,9 @@ func roleScopes(org string) map[string][]any {
 		"kube-system": {rule("", []string{"secrets"}, []string{"list"})},
 		// Deletion preflight: retained Kafka clusters block organization removal.
 		kinds.KafkaNamespace: {rule("kafka.strimzi.io", []string{"kafkas"}, []string{"list"})},
+		// The identity of ClusterSecretStore default.
+		ExternalSecretsNamespace: {rule("", []string{"serviceaccounts"}, []string{"create"}),
+			M{"apiGroups": []any{""}, "resources": []any{"serviceaccounts"}, "resourceNames": []any{SecretStoreAccount}, "verbs": []any{"get", "patch"}}},
 		"aep-system": {M{"apiGroups": []any{""}, "resources": []any{"serviceaccounts/token"}, "resourceNames": []any{"aep-bridge", "aep-operator"}, "verbs": []any{"create"}},
 			// Build credentials for the workflow plane's local secret store and
 			// the registry pull credential that Kyverno clones into environments.
@@ -110,7 +117,7 @@ func (s *session) bootstrapRoles(ctx context.Context, c *Cluster) error {
 // mirrorPullNamespaces receive the registry mirror pull credential before the
 // charts delivered there start pulling images (openchoreo-data-plane is
 // already writable through the data plane Role).
-var mirrorPullNamespaces = []string{"kyverno", "argocd", kinds.KafkaNamespace}
+var mirrorPullNamespaces = []string{"kyverno", "argocd", kinds.KafkaNamespace, ExternalSecretsNamespace}
 
 // installContract installs the bootstrap contract with the tier's super-admin.
 func (s *session) installContract(ctx context.Context, admin *Cluster) error {
