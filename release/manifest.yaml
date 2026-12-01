@@ -172,12 +172,12 @@ artifacts:
   ref: oci://ghcr.io/tym83/aep/charts/aep-bridge
   signature: required-at-publish
   version: 0.1.5
-- digest: sha256:13aeae3f18dfbe6fb78ba11af18c413db234659336b74195e834e1122d6ecfa4
+- digest: sha256:97421234f8c6380a6529de7de9f29bd99b279cd6675a3457544fcc59c3a50d07
   kind: chart
   layout: release/artifacts
   ref: oci://ghcr.io/tym83/aep/charts/aep-bridge-appcluster
   signature: required-at-publish
-  version: 0.1.3
+  version: 0.1.4
 - digest: sha256:afe47c0c03fa716fa8c138651b046fe7080ecd973e1e684e417bdd99da441ea8
   kind: chart
   layout: release/artifacts
@@ -385,5 +385,5 @@ artifacts:
   ref: registry.k8s.io/kubectl
   signature: sha256:77ca989196efec4180f9ece74600f78388bf5dc6b514f0f26a7ecee0562ab8e8
   version: v1.36.0
-inputs: 80e3c4640b3b4ccf33cce30037dda7279fb81a94bece82947a993df78e2350ca
+inputs: 65ab2d13b4cbff7a47ea33c57cf0d728e4e5466a97cd9faebd60064e829f3548
 schema: 1

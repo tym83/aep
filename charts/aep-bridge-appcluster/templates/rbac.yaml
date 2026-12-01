@@ -17,8 +17,13 @@ rules:
   - apiGroups: [aep.aenix.io]
     resources: [serviceclaims, serviceclaims/status, serviceclaims/finalizers]
     verbs: [get, list, watch, update, patch]
+  # Connection Secrets are written by server-side apply without a read; the
+  # outputs admission policy refuses foreign and other-claim objects.
   - apiGroups: [""]
-    resources: [secrets, services]
+    resources: [secrets]
+    verbs: [create, patch]
+  - apiGroups: [""]
+    resources: [services]
     verbs: [get, create, patch, update]
   - apiGroups: [discovery.k8s.io]
     resources: [endpointslices]
