@@ -48,6 +48,13 @@ type Reconciler struct {
 	ResolveHost  hostResolver
 	hookMu       sync.Mutex
 	hookAttempts map[string]time.Time
+
+	// OpenBaoURL returns the operator's address of the control plane OpenBao
+	// in a tenant namespace; nil uses its in-cluster Service.
+	OpenBaoURL func(namespace string) string
+	// ServiceAccountIssuer returns a tier cluster's service account issuer
+	// and signing keys (JWKS); nil asks the cluster's discovery endpoints.
+	ServiceAccountIssuer func(context.Context, *Cluster) (string, []byte, error)
 }
 type session struct {
 	vcsVerified bool
@@ -60,7 +67,7 @@ type session struct {
 	resolved *controlPlaneTarget
 }
 
-var conditionTypes = []string{"TenantsReady", "ClustersReady", "NetworkPathsReady", "DataPlanesConnected", "PoliciesReady", "OpenChoreoNamespaceReady", "BridgesReady", "AccessReady", "VCSReady", "ArgoCDReady"}
+var conditionTypes = []string{"TenantsReady", "ClustersReady", "NetworkPathsReady", "DataPlanesConnected", "PoliciesReady", "OpenChoreoNamespaceReady", "BridgesReady", "AccessReady", "SecretStoreReady", "VCSReady", "ArgoCDReady"}
 
 func retryLimiter() workqueue.TypedRateLimiter[ctrl.Request] {
 	return workqueue.NewTypedItemExponentialFailureRateLimiter[ctrl.Request](5*time.Millisecond, 2*time.Minute)
@@ -145,6 +152,7 @@ func (s *session) steps() []reconcileStep {
 		{name: "DataPlanesConnected", run: s.delivery, partial: true},
 		{name: "OpenChoreoNamespaceReady", run: s.openChoreo},
 		{name: "DataPlanesConnected", run: s.connected},
+		{name: "SecretStoreReady", run: s.secretStore},
 		{name: "AccessReady", run: s.access},
 		{name: "BridgesReady", run: s.bridges},
 		{name: "VCSReady", run: s.vcs},
@@ -163,6 +171,8 @@ type reconcileStep struct {
 	// holdsReady failures, when nonBlocking, keep the phase Pending after
 	// all other steps succeeded.
 	holdsReady bool
+	// holds, when set, decides holdsReady for each failure.
+	holds func(error) bool
 	// reason, when it returns non-empty, replaces the failure reason.
 	reason func(error) string
 	// message replaces the success message.
@@ -227,6 +237,8 @@ func organizationStepPolicy(o *api.Organization, steps []reconcileStep) []reconc
 				}
 				return "Argo CD disabled"
 			}
+		case "SecretStoreReady":
+			out[i].nonBlocking, out[i].holds, out[i].reason = true, secretStoreHolds, secretStoreReason
 		case "PoliciesReady":
 			out[i].nonBlocking, out[i].holdsReady = true, true
 			out[i].reason = func(err error) string {
@@ -269,7 +281,11 @@ func runReconcileSteps(ctx context.Context, st stepStatus, steps []reconcileStep
 			}
 			st.setCondition(step.name, false, reason, err.Error())
 			if step.nonBlocking {
-				held = held || step.holdsReady
+				holds := step.holdsReady
+				if step.holds != nil {
+					holds = step.holds(err)
+				}
+				held = held || holds
 				continue
 			}
 			for _, dependent := range steps[index+1:] {

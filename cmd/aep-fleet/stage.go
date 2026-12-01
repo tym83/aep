@@ -32,8 +32,8 @@ func stage(args []string) error {
 	}
 	names := map[string]bool{"aep-bridge-appcluster": true, "app-cluster-baseline": true, "app-cluster-nonprod": true, "app-cluster-prod": true}
 	for _, c := range operator.DeliveryCharts() {
-		// Fleet clusters never receive Argo CD or control plane charts.
-		if c.Name != "argo-cd" && c.Target != operator.TargetControlPlane {
+		// Fleet clusters never receive Argo CD, External Secrets or control plane charts.
+		if c.Name != "argo-cd" && c.Name != operator.ExternalSecretsChart && c.Target != operator.TargetControlPlane {
 			names[c.Name] = true
 		}
 	}

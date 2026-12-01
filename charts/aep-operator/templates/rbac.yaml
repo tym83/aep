@@ -43,7 +43,7 @@ rules:
     resources: [organizations, organizations/status, organizations/finalizers, controlplanes, controlplanes/status, controlplanes/finalizers, externalclusters, externalclusters/status, externalclusters/finalizers, changerequests]
     verbs: [get, list, watch, update, patch, delete]
   - apiGroups: [apps.cozystack.io]
-    resources: [tenants, kuberneteses, kubernetesnodeses]
+    resources: [tenants, kuberneteses, kubernetesnodeses, openbaos]
     verbs: [get, list, watch, create, update, patch, delete]
   # These rights are also delegated to namespace-scoped bridge Roles.
   - apiGroups: [apps.cozystack.io]

@@ -56,8 +56,9 @@ func (o Options) usesControlPlane(org *api.Organization, name string) bool {
 
 // delete tears the control plane down in dependency order, one layer at a
 // time: the content charts, the control plane chart, kgateway, the ingress and network policy,
-// the cluster, the portal database (only on request), the tenant and the
-// operator credential. Objects inside aep-cp go with its cluster.
+// the cluster, the data plane secret backend, the portal database (only on
+// request), the tenant and the operator credentials. Objects inside aep-cp go
+// with its cluster.
 func (s *controlPlaneSession) delete(ctx context.Context) error {
 	if s.cp.Spec.Suspend {
 		return pending("reconciliation is suspended; clear spec.suspend to delete")
@@ -92,6 +93,10 @@ func (s *controlPlaneSession) delete(ctx context.Context) error {
 			return e
 		}
 	}
+	// Organizations are gone, and with them every tier path in OpenBao.
+	if e := s.deleteNamed(ctx, mgmt, appsAPI, "openbaos", s.ns, OpenBaoApplication); e != nil {
+		return e
+	}
 	if s.cp.Annotations[DeletePortalDatabaseAnnotation] == "true" {
 		if e := s.deleteNamed(ctx, mgmt, appsAPI, "postgreses", s.ns, portalDatabase); e != nil {
 			return e
@@ -106,6 +111,9 @@ func (s *controlPlaneSession) delete(ctx context.Context) error {
 		return e
 	}
 	if e := s.deleteNamed(ctx, mgmt, appsAPI, "tenants", s.cp.Spec.Tenant.Parent, s.cp.Spec.Tenant.Name); e != nil {
+		return e
+	}
+	if e := s.deleteNamed(ctx, mgmt, "v1", "secrets", s.r.Options.Namespace, openBaoKeysSecret(s.cp.Name)); e != nil {
 		return e
 	}
 	return s.deleteNamed(ctx, mgmt, "v1", "secrets", s.r.Options.Namespace, s.credentialName())

@@ -16,9 +16,6 @@
   uses super-admin only for the app-cluster bootstrap and contract upgrades, then scoped SA
   tokens. Flux remote HelmReleases still use `super-admin.svc` as required by the
   current Cozystack delivery contract; hiding it from tenant users remains pending.
-- **Default SecretStore provisioning remains manual.** See `docs/operator.md`
-  before deploying. Managed-service backups are covered by
-  [backup policies](backup.md).
 - **User access needs API servers that trust the AEP realm.** The operator binds
   the `aep-<org>-<role>` groups in tenant namespaces and tier clusters and maps
   brokered OIDC/SAML groups into them, but it does not configure OIDC on the
@@ -54,3 +51,11 @@
     ClusterResourceTypes.
   - `AuditReady` and backup readers (`spec.audit`, `spec.backup`) are not
     implemented.
+  - The data plane secret backend is one Cozystack OpenBAO replica with file
+    storage, served without TLS inside the management cluster (the Cozystack
+    application disables it). Its single unseal key and root token live in a
+    Secret in the operator namespace, so whoever reads that Secret controls
+    every stored secret. There is no OIDC login to OpenBao yet: people write
+    secrets with tokens minted from the root token.
+  - A legacy aep-cp and external fleet clusters get no `default`
+    ClusterSecretStore.
