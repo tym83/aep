@@ -58,6 +58,8 @@ func fakeCluster(objects ...runtime.Object) (*Cluster, *dynamicfake.FakeDynamicC
 		{appsAPI, "tenants", "TenantList"},
 		{"v1", "secrets", "SecretList"},
 		{ocAPI, "clusterauthzrolebindings", "ClusterAuthzRoleBindingList"},
+		{"rbac.authorization.k8s.io/v1", "rolebindings", "RoleBindingList"},
+		{"rbac.authorization.k8s.io/v1", "clusterrolebindings", "ClusterRoleBindingList"},
 	} {
 		listKinds[gvr(r.av, r.resource)] = r.kind
 	}

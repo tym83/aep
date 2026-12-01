@@ -21,12 +21,18 @@ tenantEgressWorkaround: true
 pruneBootstrapBindings: true
 bootstrapBindingSystemClients: openchoreo-backstage-client,openchoreo-observer-resource-reader-client,openchoreo-rca-agent,openchoreo-finops-agent
 # url and realm form the OIDC issuer for tenant Argo CD even when enabled is
-# false; enabled additionally lets the operator manage realm groups.
+# false; enabled additionally lets the operator manage realm groups and grant
+# those groups access to the organization's Cozystack tenants and clusters.
 keycloak:
   enabled: false
   url: ""
   realm: ""
   credentialsSecret: ""
+  # Alias of the realm's OIDC or SAML identity provider whose external groups
+  # Organization spec.access lists; empty leaves federation mapping manual.
+  idpAlias: ""
+  # Claim (OIDC) or attribute (SAML) of that provider carrying group names.
+  idpGroupsClaim: groups
 
 policyBundleRepository: oci://ghcr.io/tym83/aep/policies
 kyvernoChartURL: oci://ghcr.io/kyverno/charts/kyverno

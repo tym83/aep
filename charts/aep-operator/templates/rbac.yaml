@@ -79,6 +79,16 @@ rules:
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [roles, rolebindings, clusterroles, clusterrolebindings]
     verbs: [get, list, create, patch, delete]
+  # Organization users receive Cozystack tenant levels and the dashboard Role
+  # through RoleBindings; bind is limited to exactly these roles.
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    resourceNames: ["cozy:tenant:view", "cozy:tenant:admin"]
+    verbs: [bind]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles]
+    resourceNames: ["cozy:tenant:dashboard"]
+    verbs: [bind]
   - apiGroups: [""]
     resources: [secrets, configmaps, serviceaccounts]
     verbs: [get, list, create, update, patch, delete]

@@ -30,6 +30,12 @@ type Options struct {
 	Namespace, CPSecret, CPFile, CPNamespace, CPCluster, GatewayHostTemplate, BridgeImage string
 	TenantEgressWorkaround, KeycloakEnabled                                               bool
 	KeycloakURL, KeycloakRealm, KeycloakCredentialsSecret                                 string
+	// KeycloakIdPAlias names the realm's identity provider (OIDC or SAML
+	// broker) whose external groups spec.access lists. Empty maps nothing.
+	KeycloakIdPAlias string
+	// KeycloakIdPGroupsClaim is the claim (OIDC) or attribute (SAML) of that
+	// provider carrying the external group names.
+	KeycloakIdPGroupsClaim string
 	// DefaultControlPlane names the ControlPlane serving Organizations
 	// without controlPlaneRef when no legacy aep-cp kubeconfig is configured.
 	DefaultControlPlane string

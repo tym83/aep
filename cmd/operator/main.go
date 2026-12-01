@@ -76,6 +76,8 @@ func parseFlags(fs *flag.FlagSet, args []string) (*operator.Reconciler, *setting
 	fs.StringVar(&o.KeycloakURL, "keycloak-url", "", "Keycloak HTTPS URL")
 	fs.StringVar(&o.KeycloakRealm, "keycloak-realm", "", "Existing isolated realm")
 	fs.StringVar(&o.KeycloakCredentialsSecret, "keycloak-credentials-secret", "", "namespace/name with username and password")
+	fs.StringVar(&o.KeycloakIdPAlias, "keycloak-idp-alias", "", "Realm identity provider whose external groups spec.access maps into AEP groups; empty maps nothing")
+	fs.StringVar(&o.KeycloakIdPGroupsClaim, "keycloak-idp-groups-claim", "groups", "Identity provider claim or SAML attribute carrying external group names")
 	fs.BoolVar(&o.RestoreVerification, "restore-verification", false, "Enable monthly same-namespace prod restore checks")
 	cli.logOpts.BindFlags(fs)
 	if e := fs.Parse(args); e != nil {
@@ -95,6 +97,9 @@ func parseFlags(fs *flag.FlagSet, args []string) (*operator.Reconciler, *setting
 	}
 	if o.KeycloakEnabled && (o.KeycloakURL == "" || o.KeycloakRealm == "" || o.KeycloakCredentialsSecret == "") {
 		return nil, nil, fmt.Errorf("keycloak-url, keycloak-realm and keycloak-credentials-secret required when keycloak-enabled")
+	}
+	if o.KeycloakIdPAlias != "" && (!o.KeycloakEnabled || o.KeycloakIdPGroupsClaim == "") {
+		return nil, nil, fmt.Errorf("keycloak-idp-alias requires keycloak-enabled and keycloak-idp-groups-claim")
 	}
 	return r, cli, nil
 }

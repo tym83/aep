@@ -169,6 +169,13 @@ func (s *session) delete(ctx context.Context) error {
 			}
 		}
 	}
+	// User access bindings outside the tier namespaces: the parent tenant and
+	// the dashboard namespace, which outlives the organization.
+	for _, ns := range []string{TenantNamespace(s.o.Name, ""), DashboardNamespace} {
+		if e = s.deleteOwned(ctx, s.r.Management, "rbac.authorization.k8s.io/v1", "rolebindings", ns); e != nil {
+			return e
+		}
+	}
 	if e = s.deleteOwned(ctx, s.r.Management, appsAPI, "tenants", TenantNamespace(s.o.Name, "")); e != nil {
 		return e
 	}

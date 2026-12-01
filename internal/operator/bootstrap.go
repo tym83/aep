@@ -57,10 +57,15 @@ var bundlePaths = []string{"crd/aep.aenix.io_serviceclaims.yaml", "app-cluster/r
 
 // contractRevision identifies the bootstrap contract installed in a tier
 // cluster, so a changed contract is reinstalled on clusters bootstrapped by
-// an older operator.
-func contractRevision(org string) (string, error) {
+// an older operator. userAccess adds the user bindings; without them the
+// revision stays what it was before user access existed.
+func contractRevision(org string, userAccess bool) (string, error) {
 	h := sha256.New()
-	rules, e := json.Marshal([]any{operatorRules(), roleScopes(org), mirrorPullNamespaces, mirrorPullRules()})
+	parts := []any{operatorRules(), roleScopes(org), mirrorPullNamespaces, mirrorPullRules()}
+	if userAccess {
+		parts = append(parts, AppClusterUserBindings(org))
+	}
+	rules, e := json.Marshal(parts)
 	if e != nil {
 		return "", e
 	}
@@ -144,6 +149,9 @@ func (s *session) installContract(ctx context.Context, admin *Cluster) error {
 	if e := admin.apply(ctx, s.o, "clusterrolebindings", binding); e != nil {
 		return e
 	}
+	if e := s.appClusterUserAccess(ctx, admin); e != nil {
+		return e
+	}
 	return s.bootstrapRoles(ctx, admin)
 }
 func (s *session) bootstrap(ctx context.Context, tier string) (*Cluster, error) {
@@ -152,7 +160,7 @@ func (s *session) bootstrap(ctx context.Context, tier string) (*Cluster, error) 
 	}
 	ns := TenantNamespace(s.o.Name, tier)
 	credentialName := "operator-access-" + s.o.Name + "-" + tier
-	revision, err := contractRevision(s.o.Name)
+	revision, err := contractRevision(s.o.Name, s.r.Options.KeycloakEnabled)
 	if err != nil {
 		return nil, err
 	}
@@ -293,7 +301,7 @@ func secretObject(ns, name string, data map[string][]byte) *unstructured.Unstruc
 }
 
 func (s *session) saveOperatorCredential(ctx context.Context, name string, c *rest.Config, expiry time.Time) error {
-	revision, e := contractRevision(s.o.Name)
+	revision, e := contractRevision(s.o.Name, s.r.Options.KeycloakEnabled)
 	if e != nil {
 		return e
 	}

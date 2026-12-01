@@ -198,9 +198,11 @@ for future accounting integrations, not billing implementation.
    managed-application annotation for subsequent Backups Plan integration.
    Both tiers retain managed services. Credential renewal runs independently of
    provisioning gates while the Organization is active.
-9. Optionally create five Keycloak groups in the existing configured realm. Group
-   creation is idempotent. **TODO:** map `spec.access` external groups through the
-   deployment's federation provider; no generic AD/Entra mapping is assumed.
+9. With `--keycloak-enabled`, create the `aep-<org>-<role>` groups in the
+   existing configured realm, grant them their Cozystack tenant and tier cluster
+   rights, and, with `--keycloak-idp-alias`, map the `spec.access` external groups
+   into them. Every part is idempotent and reported by `AccessReady`. See
+   [organization user access](#organization-user-access).
 
 The eight conditions carry observedGeneration; errors return through the
 controller workqueue's exponential backoff. Successful organizations poll every
@@ -208,6 +210,73 @@ minute for external drift and connection changes. Reconciliation never rolls bac
 completed resources. aep-cp objects are written through the operator's Kubernetes
 client, not delegated user credentials. Cluster changes and source outages do not
 justify transferring ownership to pre-existing objects.
+
+## Organization user access
+
+The Keycloak integration (`--keycloak-enabled`) turns `spec.access` into working
+access in three steps, all reported by `AccessReady`.
+
+First, the operator creates the groups `aep-<org>-<role>` for the five roles,
+`aep-<org>-finance` and, with Argo CD, `aep-<org>-<project>-developer` in the
+configured realm.
+
+Second, when `--keycloak-idp-alias` names an identity provider of the realm, the
+operator maps every external group of `spec.access` into the AEP group of its
+role with the standard Keycloak identity provider mapper: "Advanced Claim to
+Group" (`oidc-advanced-group-idp-mapper`) for an OIDC broker and "Advanced
+Attribute to Group" (`saml-advanced-group-idp-mapper`) for a SAML broker. Each
+mapper matches the external group name exactly in the `--keycloak-idp-groups-claim`
+claim or attribute, which may hold a list. Sync mode `FORCE` re-evaluates the
+membership at every login, so removing a user from the external group also
+revokes the AEP group. This works the same way for AD FS, Entra ID, Okta or any
+other upstream that Keycloak brokers over OIDC or SAML, and it assumes nothing
+about their group naming: `spec.access` holds the names exactly as the upstream
+sends them (Entra ID sends object IDs unless configured to emit names). The
+mappers are named `aep:<org>:<role>:<external group>`; the operator creates
+missing ones, corrects changed ones, deletes those whose group left `spec.access`
+and leaves every other mapper alone. Social providers and LDAP user federation
+have no such mapper and are rejected with an `AccessReady` error; without the
+flag group membership stays an administrator's task.
+
+Third, the operator grants the AEP groups their rights from one table
+(`UserGrants` in `internal/operator/useraccess.go`):
+
+| AEP role | `tenant-<org>` | `tenant-<org>-nonprod` | `tenant-<org>-prod` | Tier clusters |
+|---|---|---|---|---|
+| developer | view | view | view | `view` |
+| platform | admin | admin | admin | `cluster-admin` |
+| approver | view | view | view | `view` |
+| auditor | view | view | view | `view` |
+| admin | admin | admin | admin | `cluster-admin` |
+
+Developers get no Cozystack `use` level: they order services and deploy through
+OpenChoreo, and `use` exposes tenant Secrets that include the application
+cluster's admin kubeconfig. Tenant columns are Cozystack tenant access levels: the operator creates a
+RoleBinding `aep:<role>:<level>` to `ClusterRole/cozy:tenant:<level>` in each
+management namespace, the same roles the Cozystack tenant chart binds to its own
+`tenant-<name>-<level>` groups. Nobody receives `super-admin`, which can create
+tenants. A RoleBinding `aep:<org>:dashboard` in `cozy-public` binds all five
+groups to `Role/cozy:tenant:dashboard`, as the tenant chart does, when that Role
+exists. In tier clusters the bootstrap contract installs ClusterRoleBindings
+`aep:user:<role>:<clusterrole>` with the super-admin credential; enabling or
+disabling the integration changes the contract revision, so the operator
+reinstalls it once. Only the admin level writes there, following the Cozystack
+Kubernetes chart, whose `oidc.users` roles map `admin` to `cluster-admin` and
+`view` to `view`; applications reach tier clusters through OpenChoreo and GitOps.
+
+Each binding subject lists the group with and without a leading slash, because
+Keycloak emits either depending on the groups mapper's full-path setting. The
+bindings carry the organization owner label and `aep.aenix.io/user-access=true`;
+the operator prunes owned bindings that leave the table and removes all of them
+when the integration is disabled. They grant access only to tokens the API
+server accepts: the management kube-apiserver must trust the realm that holds
+the AEP groups and take groups from its `groups` claim without a prefix, and a
+tier cluster needs OIDC configured for the same issuer (the operator does not
+set `spec.oidc` on tier clusters). In `System` mode a Cozystack tier cluster
+admits only tokens carrying the `tenant-<org>-<tier>-*` groups of the platform
+realm, so it needs `CustomConfig` for an AEP realm. The management operator
+needs `bind` on `cozy:tenant:view|use|admin` and `cozy:tenant:dashboard`; the
+chart grants exactly these.
 
 ## Flags
 
@@ -229,6 +298,8 @@ justify transferring ownership to pre-existing objects.
 | `--keycloak-url` | Required when enabled; trusted HTTPS endpoint |
 | `--keycloak-realm` | Required when enabled; existing isolated realm |
 | `--keycloak-credentials-secret` | Required when enabled; management `namespace/name`, keys `username`, `password` |
+| `--keycloak-idp-alias` | Empty: no federation mapping. Alias of the realm's OIDC (`oidc`, `keycloak-oidc`) or SAML identity provider whose external groups `spec.access` lists; requires `--keycloak-enabled` |
+| `--keycloak-idp-groups-claim` | `groups`; the provider's claim (OIDC) or attribute (SAML) carrying external group names |
 
 Local execution still needs routes to the internal tier API Service addresses;
 `super-admin.svc` does not work from an ordinary laptop without network access.
@@ -429,8 +500,10 @@ their finalizers. Only the operator can start deletion of reserved objects. Dele
 first, which also fixes organizations created by older releases.
 
 Stop user writes before confirming deletion. Stage 1 does not provide an atomic
-cross-cluster write freeze; the deletion preflight is not a transaction. Keycloak
-groups remain for audit/federation cleanup by an administrator.
+cross-cluster write freeze; the deletion preflight is not a transaction. Deletion
+removes the user access RoleBindings in `tenant-<org>` and `cozy-public`; those in
+tier namespaces and clusters go with them. Keycloak groups and identity provider
+mappers remain for audit and cleanup by an administrator.
 
 If an operator token expires during a long outage, remove only the matching owned
 `operator-access-<org>-<tier>` Secret to explicitly request super-admin bootstrap
@@ -440,16 +513,17 @@ of expiration to require a planned trust rotation.
 
 ## Still manual / follow-up
 
-- DNS records for `console.<domain>` and `api.<domain>`, the IdP realm,
-  federation and group mapping, the portal and CLI clients and per-organization
+- DNS records for `console.<domain>` and `api.<domain>`, the IdP realm and its
+  identity provider, trust of that realm by the management and tier API servers,
+  the portal and CLI clients and per-organization
   service clients (publisher, change), and review of unsafe bindings without
   chart management labels. A legacy aep-cp additionally needs its installation,
   SAN configuration/restart and OIDC by hand.
 - ESO and the `default` ClusterSecretStore/backend on every data plane. The core
   charts do not provision a secret backend; components needing SecretReference
   require that prerequisite.
-- IdP federation mapping, tenant OIDC/user RBAC, CA rollover/CSR signing,
-  decommission workflow, and environment-removal migration are follow-ups. Removed
+- CA rollover/CSR signing, decommission workflow, and environment-removal
+  migration are follow-ups. Removed
   environments are not pruned automatically; removal requires platform review.
 - Live end-to-end installation and isolation testing remain required. Unit tests
   and Helm rendering do not validate the stand's runtime APIs or CEL admission.

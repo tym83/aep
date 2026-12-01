@@ -3,12 +3,12 @@ package operator
 import "testing"
 
 func TestContractRevision(t *testing.T) {
-	a, e := contractRevision("acme")
+	a, e := contractRevision("acme", false)
 	if e != nil {
 		t.Fatal(e)
 	}
-	again, _ := contractRevision("acme")
-	other, _ := contractRevision("globex")
+	again, _ := contractRevision("acme", false)
+	other, _ := contractRevision("globex", false)
 	if a == "" || a != again {
 		t.Fatalf("revision must be stable, got %q and %q", a, again)
 	}
