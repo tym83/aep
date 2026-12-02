@@ -1,7 +1,7 @@
 {{- $root := . }}
 {{- $prefix := printf "%s-%s" .Release.Namespace .Release.Name }}
 {{- $components := list "api" "controller" }}
-{{- if .Values.gitops.enabled }}
+{{- if dig "enabled" false (.Values.gitops | default dict) }}
 {{- $components = append $components "gitops" }}
 {{- end }}
 {{- range $component := $components }}
@@ -84,7 +84,7 @@ subjects:
     namespace: {{ $root.Release.Namespace }}
 {{- end }}
 {{- end }}
-{{- if .Values.gitops.enabled }}
+{{- if dig "enabled" false (.Values.gitops | default dict) }}
 ---
 # The GitOps source reads which Organizations have an organization
 # repository; everything else it reads lives in tenant-<org>.
