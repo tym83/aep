@@ -10,6 +10,7 @@ import (
 	"time"
 
 	api "github.com/tym83/aep/api/v1alpha1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
@@ -45,7 +46,18 @@ type Poller struct {
 
 func (p *Poller) Once(ctx context.Context) error {
 	var errs []error
-	errs = append(errs, p.Engine.Retry(ctx))
+	// Read state once rather than issuing a GET for every historical change.
+	states := &corev1.ConfigMapList{}
+	if err := p.Engine.Store.Client.List(ctx, states, client.InNamespace(p.Engine.Store.Namespace), client.MatchingLabels{"aep.aenix.io/itsm-state": "true", "aep.aenix.io/itsm-scope": Digest([]byte(p.Engine.Store.Scope))[:32]}); err != nil {
+		return err
+	}
+	known := map[string]string{}
+	for _, cm := range states.Items {
+		var r Record
+		if json.Unmarshal([]byte(cm.Data["state"]), &r) == nil {
+			known[r.Event.Subject] = r.Event.ID
+		}
+	}
 	list := &api.ChangeRequestList{}
 	if err := p.Client.List(ctx, list, client.InNamespace(p.Namespace)); err != nil {
 		return err
@@ -60,16 +72,19 @@ func (p *Poller) Once(ctx context.Context) error {
 		cr.ManagedFields = nil
 		id := p.Organization + "/" + cr.Name
 		event := NewEvent("change.updated", "change/"+id, Change{ID: id, Request: &cr, ConfirmationURL: strings.TrimRight(p.ConfirmationURL, "/") + "/" + id})
-		errs = append(errs, p.Engine.Submit(ctx, event))
+		if known[event.Subject] != event.ID {
+			errs = append(errs, p.Engine.Enqueue(ctx, event))
+		}
 		errs = append(errs, p.pollApprovals(ctx, &cr, id))
 	}
 	if p.SyncCMDB {
 		g, err := p.Inventory(ctx)
 		if err == nil {
-			err = p.Engine.Submit(ctx, NewEvent("cmdb.sync", "cmdb/"+p.Organization, g))
+			err = p.Engine.Enqueue(ctx, NewEvent("cmdb.sync", "cmdb/"+p.Organization, g))
 		}
 		errs = append(errs, err)
 	}
+	errs = append(errs, p.Engine.Retry(ctx))
 	return errors.Join(errs...)
 }
 func (p *Poller) Inventory(ctx context.Context) (Graph, error) {

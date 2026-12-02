@@ -100,14 +100,16 @@ func TestITSM(t *testing.T) {
 			subject := "change/" + name + "/" + id
 			stateName := "itsm-" + itsm.Digest([]byte(name + "/" + subject))[:48]
 			// Outbound mirroring stores its vendor reference in bridge state, not
-			// ChangeRequest status. Inbound CAB notes are a separate optional flow.
-			s.wait("ITSM vendor delivery completed with external reference", func() bool {
+			// ChangeRequest status. A reference acknowledges the mirror; Done also
+			// requires the vendor workflow to reach its target, which may need CAB.
+			// This journey does not approve vendor changes.
+			s.wait("ITSM change mirrored with external reference", func() bool {
 				cm := get(schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}, ns, stateName)
 				var record itsm.Record
 				if json.Unmarshal([]byte(str(cm, "data.state")), &record) != nil {
 					return false
 				}
-				return record.Done && record.Failure == 0 && strings.TrimSpace(record.Ref) != "" && record.Event.Subject == subject
+				return record.Failure == 0 && strings.TrimSpace(record.Ref) != "" && record.Event.Subject == subject
 			})
 		})
 	}

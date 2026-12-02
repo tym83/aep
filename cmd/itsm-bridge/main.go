@@ -180,7 +180,7 @@ func run() error {
 		return err
 	}
 	vendorStore := itsm.Store{Client: cl, Namespace: cfg.StateNamespace, Scope: cfg.Organization}
-	engine := &itsm.Engine{Store: vendorStore, Adapter: vendor}
+	engine := &itsm.Engine{Store: vendorStore, Adapter: vendor, ChangeNamespace: cfg.ChangeNamespace}
 	noteStore := vendorStore
 	noteStore.Scope += "/aep"
 	notes := &itsm.Engine{Store: noteStore, Adapter: &itsm.Router{Organization: cfg.Organization, AEP: itsm.HTTP{BaseURL: cfg.AEPURL, Client: itsm.OAuthClient(ctx, cfg.AEPTokenURL, cfg.AEPClientID, os.Getenv("AEP_CLIENT_SECRET"))}}}

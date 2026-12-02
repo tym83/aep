@@ -336,6 +336,30 @@ also reject older event times. Retries back off from 2 to 256 seconds. Permanent
 Inbound permanent AEP failures return the same 4xx on replay; transient failures
 return 503. Reuse the same event ID/payload when retrying.
 
+ServiceNow workflow gates are recorded as `waiting=true`, with a separate
+`waits` counter and checks after 30, 60, 120, 240, then 300 seconds. They do not
+increment `attempts` or produce reconciliation errors. A nonterminal AEP change
+can continue waiting for human approval. For a terminal AEP snapshot, eight
+blocked checks end delivery with `done=true, failure=409`; the external reference
+and receipt remain available for reconciliation by an operator. The bridge never
+approves CAB or cancels a successful AEP change merely to escape an approval gate.
+A newer snapshot can supersede this result. A polled change that no longer exists
+(or has been recreated with another UID) ends with `failure=410` without vendor
+writes. Kubernetes read errors remain retryable.
+
+Polling persists new snapshots before retries and skips unchanged snapshots using
+one state list. Each retry pass processes at most 32 due records, oldest deadline
+first (new snapshots first), with four workers and a 30-second delivery timeout.
+Per-subject locks and fresh reads still serialize concurrent submissions/retries;
+waiting subjects do not serialize unrelated vendor calls.
+
+`TestITSM` checks that the bridge stores an external `ref` for the requested
+subject without a terminal failure. It does not require `done`: the reference
+acknowledges creation/discovery of the vendor mirror, whereas `done` also requires
+workflow synchronization. An absent-project decommission can already be Applied
+in AEP while its normal ServiceNow change still needs assignment-group/CAB approval.
+The journey does not grant that approval or exercise terminal reconciliation.
+
 `GET /metrics` exposes `aep_itsm_records{status="pending|completed|failed|corrupt"}`.
 Record JSON retains the terminal HTTP status in `failure` and receipt `status`.
 Completed records are removed after the seven-day receipt TTL; corrupt records
