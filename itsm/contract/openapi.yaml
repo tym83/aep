@@ -291,7 +291,7 @@ components:
         role: { type: string, enum: [approver, platform, security, security-oncall, standard] }
         decision: { type: string, enum: [approve, reject] }
         time: { type: string, format: date-time }
-        source: { type: string, enum: [portal, itsm, system], description: '`system` marks the recorded auto-approval of a standard change.' }
+        source: { type: string, enum: [portal, itsm, system, vcs], description: '`system` marks the recorded auto-approval of a standard change; `vcs` an approval of the merge request a VCS-sourced change came from, recorded by the GitOps source.' }
         evidence: { type: string, description: External reference, e.g. a ServiceNow approval sys_id. }
 
     ChangeNote:
@@ -360,6 +360,15 @@ components:
             requester: { type: string, description: Filled from the creator's token; immutable. }
             requesterGroups: { type: array, items: { type: string } }
             externalRef: { type: string }
+            source:
+              type: object
+              description: Set only on changes a merged merge request requested (see docs/gitops.md); the API never accepts it on create.
+              required: [kind, provider, url, commit]
+              properties:
+                kind: { type: string, enum: [VCS] }
+                provider: { type: string, enum: [gitlab, github] }
+                url: { type: string, description: Web URL of the merge request or pull request. }
+                commit: { type: string, description: Merge commit SHA. }
         status:
           type: object
           properties:

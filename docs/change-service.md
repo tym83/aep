@@ -19,8 +19,9 @@ inbound exposure beyond the API's audience, and audit every action.
 |---|---|---|
 | Change API | `cmd/change-api` | OIDC authentication, request validation, idempotent creation, recording human decisions and notes. Never applies anything. |
 | Change controller | `cmd/change-controller` | The state machine: validation, supersede, snapshots, approval evaluation, scheduling, lease-serialized idempotent applies with backoff. |
+| GitOps source (optional) | `cmd/change-gitops`, in the change API image | Turns merged merge requests of organization repositories that change `production/` into ChangeRequests and records their approvals. Never applies anything and holds no OpenChoreo credential. See [production](gitops.md#production). |
 
-Both run on the management cluster. `ChangeRequest` objects live in the
+All run on the management cluster. `ChangeRequest` objects live in the
 organization's tenant namespace (`tenant-<org>` by default, configurable with
 `--org-namespace-template`); the OpenChoreo namespace of an organization is
 the organization name.
@@ -50,9 +51,13 @@ the organization name.
 - `window` — optional planned start/end. An approval is valid until the
   window end; without a window, 72 hours after creation (`--approval-ttl`).
 - `externalRef` — ITSM identifier.
+- `source` — only on changes a merged merge request requested: `kind: VCS`,
+  `provider` (`gitlab` or `github`), the merge request `url` and the merge
+  `commit`. The API never accepts it; admission lets only the GitOps source
+  write it.
 
 Status carries `phase`, `approvals` (user, groups, role, decision, time,
-source `portal|itsm|system`, evidence), `notes`, the `before` binding
+source `portal|itsm|system|vcs`, evidence), `notes`, the `before` binding
 snapshots, a `rollbackPlan`, `attempts` and `conditions` (`Validated`,
 `Approved`, `Applied`).
 
@@ -76,7 +81,9 @@ Rules enforced by the controller:
   needs `aep-platform-team` or `aep-security`. `emergency` model and
   `breakglass` need a second person from `aep-security-oncall`; breakglass
   requesters must be members of `aep-<org>-breakglass`. Token group paths
-  (`/teams/aep-acme-approver`) are normalized to the last segment.
+  (`/teams/aep-acme-approver`) are normalized to the last segment. An
+  approval with source `vcs` (a merge request review recorded by the GitOps
+  source) counts only on a change with a VCS source.
 - **Standard model.** Auto-approved and recorded with a `system` approval:
   rollback to a release previously applied to the same target,
   `credential-rotate`, and `resource-update` that only scales
@@ -155,9 +162,20 @@ Keycloak realm certs endpoint), `--audience`, `--username-claim`,
 `--leader-election-namespace`, `--org-namespace-template`,
 `--instance-id`, `--mgmt-kubeconfig`.
 
+`cmd/change-gitops`: `--keycloak-url`, `--keycloak-realm`,
+`--keycloak-client-id` (default `aep-change-gitops`),
+`--keycloak-client-secret-file` (all required except the client ID),
+`--identity-mapping` (`username` or `email`), `--resync` (5m),
+`--lookback` (72h), `--listen` (`:8090`), `--org-namespace-template`,
+`--mgmt-kubeconfig`. Chart values: `gitops.*` of `aep-change`.
+
 RBAC examples: `config/change/rbac.yaml`. The controller needs
 changerequests (+status), leases and per-org Secrets; the API needs
 changerequests create/read and status update. Neither needs anything else.
+The GitOps source reads Organizations cluster-wide and, in `tenant-<org>`,
+creates ChangeRequests, updates their status (admission limits it to adding
+merge request approvals) and reads three named Secrets:
+`aep-gitops-vcs`, `aep-gitops-webhook` and `aep-gitops-feedback`.
 
 With the `charts/aep-change` chart, the organization rights come from the AEP
 operator, not from a list in the chart's values. The chart ships the
@@ -170,7 +188,8 @@ gets working change access without a chart upgrade, and a deleted one loses
 it. The operator's `componentAccess.change` values must name the release; see
 [component access](operator.md#component-access). The chart's
 `organizations` list is deprecated: it still renders the old static Roles for
-one release.
+one release. With `componentAccess.change.gitops` the operator also binds
+`<namespace>-<release>-org-gitops` to `<release>-gitops`.
 
 Tokens for the OpenChoreo API are client-credentials of `aep-change-<org>`,
 cached per credential set; rotating the Secret takes effect on the next
@@ -206,6 +225,8 @@ client (confidential, service accounts only) and the Secret by hand.
 - Freeze windows are not enforced; they also need organization settings.
 - The standard-model scale ceiling is the most restrictive across all
   configured kinds because a binding does not reveal its backend kind.
+- Merge request approvals are recorded only for changes the merge request
+  itself requested; a portal-created change never takes approvals from Git.
 - Decisions via the API are always `source: portal`; `source: itsm`
   decisions require the signed-assertion flow (design 5.6), which is not
   implemented.
