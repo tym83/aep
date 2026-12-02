@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aep.aenix.io/schemas/productionrelease.v1alpha1.json",
+  "title": "ProductionRelease",
+  "description": "Declared production state of one OpenChoreo binding in the organization repository (production/*.yaml). Flux never applies it; a merged merge request that changes it becomes a ChangeRequest.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "properties": {
+    "apiVersion": {"const": "aep.aenix.io/v1alpha1"},
+    "kind": {"const": "ProductionRelease"},
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {"$ref": "#/$defs/name"},
+        "labels": {"type": "object", "additionalProperties": {"type": "string"}},
+        "annotations": {"type": "object", "additionalProperties": {"type": "string"}}
+      }
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target"],
+      "properties": {
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "name", "environment"],
+          "properties": {
+            "kind": {"enum": ["Component", "Resource", "Project"]},
+            "name": {"$ref": "#/$defs/label"},
+            "project": {"$ref": "#/$defs/label"},
+            "environment": {"$ref": "#/$defs/label"}
+          }
+        },
+        "state": {"enum": ["Present", "Absent"]},
+        "releaseName": {"type": "string", "minLength": 1, "maxLength": 253},
+        "parameters": {"type": "object"},
+        "retainPolicy": {"enum": ["Retain", "Delete"]},
+        "deleteData": {"type": "boolean"},
+        "model": {"enum": ["normal", "standard", "emergency"]},
+        "window": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["start", "end"],
+          "properties": {
+            "start": {"type": "string", "format": "date-time"},
+            "end": {"type": "string", "format": "date-time"}
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "label": {"type": "string", "maxLength": 63, "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"},
+    "name": {"type": "string", "maxLength": 253, "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"}
+  }
+}

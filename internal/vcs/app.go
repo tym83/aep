@@ -28,13 +28,22 @@ var installationCache = struct {
 }{tokens: map[[32]byte]installationToken{}}
 
 func GitHubApp(ctx context.Context, origin, appID, installationID string, key, ca []byte) (string, error) {
-	return githubApp(ctx, origin, appID, installationID, key, ca, false)
+	return githubApp(ctx, origin, appID, installationID, key, ca, nil)
 }
 func GitHubAppRead(ctx context.Context, origin, appID, installationID string, key, ca []byte) (string, error) {
-	return githubApp(ctx, origin, appID, installationID, key, ca, true)
+	return githubApp(ctx, origin, appID, installationID, key, ca, map[string]string{"contents": "read"})
 }
-func githubApp(ctx context.Context, origin, appID, installationID string, key, ca []byte, read bool) (string, error) {
-	cacheKey := sha256.Sum256([]byte(fmt.Sprintf("%q|%q|%q|%x|%x|%t", origin, appID, installationID, sha256.Sum256(key), sha256.Sum256(ca), read)))
+
+// GitHubAppReview returns an installation token that reads contents and pull
+// requests (reviews, changed files), which the change service's GitOps
+// source needs; it cannot write anything.
+func GitHubAppReview(ctx context.Context, origin, appID, installationID string, key, ca []byte) (string, error) {
+	return githubApp(ctx, origin, appID, installationID, key, ca, map[string]string{"contents": "read", "pull_requests": "read"})
+}
+
+func githubApp(ctx context.Context, origin, appID, installationID string, key, ca []byte, permissions map[string]string) (string, error) {
+	scope, _ := json.Marshal(permissions)
+	cacheKey := sha256.Sum256([]byte(fmt.Sprintf("%q|%q|%q|%x|%x|%s", origin, appID, installationID, sha256.Sum256(key), sha256.Sum256(ca), scope)))
 	installationCache.Lock()
 	defer installationCache.Unlock()
 	if cached, ok := installationCache.tokens[cacheKey]; ok && time.Now().Before(cached.expires.Add(-5*time.Minute)) {
@@ -84,8 +93,8 @@ func githubApp(ctx context.Context, origin, appID, installationID string, key, c
 		Expires time.Time `json:"expires_at"`
 	}
 	body := map[string]any{}
-	if read {
-		body["permissions"] = map[string]string{"contents": "read"}
+	if permissions != nil {
+		body["permissions"] = permissions
 	}
 	_, err = c.request(ctx, "POST", "/app/installations/"+installationID+"/access_tokens", body, &response)
 	if err != nil {

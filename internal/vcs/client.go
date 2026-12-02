@@ -33,16 +33,46 @@ type Client struct {
 }
 
 func New(provider, origin, token string, ca []byte) (*Client, error) {
+	if token == "" {
+		if _, err := APIBase(provider, origin); err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("VCS token is empty")
+	}
+	base, err := APIBase(provider, origin)
+	if err != nil {
+		return nil, err
+	}
+	hc, err := NewHTTPClient(ca)
+	if err != nil {
+		return nil, err
+	}
+	return &Client{provider, base, token, hc}, nil
+}
+
+// APIBase validates a VCS origin and returns its REST API base URL.
+func APIBase(provider, origin string) (string, error) {
 	if provider != "gitlab" && provider != "github" {
-		return nil, fmt.Errorf("provider %s is not implemented", provider)
+		return "", fmt.Errorf("provider %s is not implemented", provider)
 	}
 	u, err := url.Parse(origin)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return nil, fmt.Errorf("VCS requires an HTTPS URL without credentials, query or fragment")
+		return "", fmt.Errorf("VCS requires an HTTPS URL without credentials, query or fragment")
 	}
-	if token == "" {
-		return nil, fmt.Errorf("VCS token is empty")
+	base := strings.TrimRight(origin, "/") + "/api/v4"
+	if provider == "github" {
+		base = strings.TrimRight(origin, "/") + "/api/v3"
+		if u.Host == "github.com" {
+			base = "https://api.github.com"
+		}
 	}
+	return base, nil
+}
+
+// NewHTTPClient returns the client used for every VCS API call: system roots
+// plus the optional corporate CA, TLS 1.2 or newer, a bounded timeout and no
+// redirects, which could carry the token to another host.
+func NewHTTPClient(ca []byte) (*http.Client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	if len(ca) > 0 {
 		pool, err := x509.SystemCertPool()
@@ -54,14 +84,7 @@ func New(provider, origin, token string, ca []byte) (*Client, error) {
 		}
 		transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
 	}
-	base := strings.TrimRight(origin, "/") + "/api/v4"
-	if provider == "github" {
-		base = strings.TrimRight(origin, "/") + "/api/v3"
-		if u.Host == "github.com" {
-			base = "https://api.github.com"
-		}
-	}
-	return &Client{provider, base, token, &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, nil
 }
 
 // Never include response bodies, URLs or transport errors in conditions: they can contain credentials.
@@ -135,12 +158,29 @@ func (c *Client) EnsureGroup(ctx context.Context, path string, create bool) erro
 	}
 	return nil
 }
+
+// EnsureWebhook registers a push hook, which OpenChoreo autobuild consumes.
 func (c *Client) EnsureWebhook(ctx context.Context, repo, target, secret string) error {
+	return c.ensureHook(ctx, repo, target, secret, false)
+}
+
+// EnsureMergeWebhook registers a hook for merge request (GitLab) or pull
+// request (GitHub) events only, which the change service's GitOps source
+// consumes.
+func (c *Client) EnsureMergeWebhook(ctx context.Context, repo, target, secret string) error {
+	return c.ensureHook(ctx, repo, target, secret, true)
+}
+
+func (c *Client) ensureHook(ctx context.Context, repo, target, secret string, merges bool) error {
 	path := "/projects/" + url.PathEscape(repo) + "/hooks"
-	body := map[string]any{"url": target, "token": secret, "push_events": true, "enable_ssl_verification": true}
+	body := map[string]any{"url": target, "token": secret, "push_events": !merges, "merge_requests_events": merges, "enable_ssl_verification": true}
+	event := "push"
+	if merges {
+		event = "pull_request"
+	}
 	if c.provider == "github" {
 		path = "/repos/" + repo + "/hooks"
-		body = map[string]any{"name": "web", "active": true, "events": []string{"push"}, "config": map[string]string{"url": target, "content_type": "json", "secret": secret, "insecure_ssl": "0"}}
+		body = map[string]any{"name": "web", "active": true, "events": []string{event}, "config": map[string]string{"url": target, "content_type": "json", "secret": secret, "insecure_ssl": "0"}}
 	}
 	// Paginate to avoid duplicate hooks in repositories with many integrations.
 	for page := 1; page <= 100; page++ {
@@ -148,6 +188,7 @@ func (c *Client) EnsureWebhook(ctx context.Context, repo, target, secret string)
 			ID     int64    `json:"id"`
 			URL    string   `json:"url"`
 			Push   bool     `json:"push_events"`
+			Merges bool     `json:"merge_requests_events"`
 			SSL    bool     `json:"enable_ssl_verification"`
 			Active bool     `json:"active"`
 			Events []string `json:"events"`
@@ -169,8 +210,11 @@ func (c *Client) EnsureWebhook(ctx context.Context, repo, target, secret string)
 				known, ok := hookSecrets.hashes[cacheKey]
 				hookSecrets.Unlock()
 				matches := h.Push && h.SSL
+				if merges {
+					matches = h.Merges && !h.Push && h.SSL
+				}
 				if c.provider == "github" {
-					matches = h.Active && len(h.Events) == 1 && h.Events[0] == "push" && h.Config.ContentType == "json" && h.Config.InsecureSSL == "0"
+					matches = h.Active && len(h.Events) == 1 && h.Events[0] == event && h.Config.ContentType == "json" && h.Config.InsecureSSL == "0"
 				}
 				if matches && ok && known == digest {
 					return nil
