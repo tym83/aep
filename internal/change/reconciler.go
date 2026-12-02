@@ -226,7 +226,18 @@ func (r *Reconciler) applying(ctx context.Context, cr *api.ChangeRequest, now ti
 			return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 		}
 	}
+	schedule, scheduleErr := r.promotionSchedule(ctx, cr)
+	if scheduleErr != nil {
+		r.releaseLease(ctx, cr)
+		return r.retry(ctx, cr, "EvaluationScheduleUnavailable", scheduleErr, now)
+	}
 	res, e := handler.Apply(ctx, oc, cr)
+	if e == nil && res.Executed {
+		if err := errors.Join(r.applyPromotionSchedule(ctx, schedule), r.suspendRollbackSchedule(ctx, cr)); err != nil {
+			r.setCondition(cr, "Applied", metav1.ConditionFalse, "EvaluationSchedulePending", err.Error())
+			return ctrl.Result{RequeueAfter: 10 * time.Second}, r.save(ctx, cr)
+		}
+	}
 	if e == nil && res.Pending {
 		r.setCondition(cr, "Applied", metav1.ConditionFalse, "CleanupPending", res.Message)
 		return ctrl.Result{RequeueAfter: 10 * time.Second}, r.save(ctx, cr)

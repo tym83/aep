@@ -19,6 +19,9 @@ rules:
   - apiGroups: [ai.aenix.io]
     resources: [evaluations]
     verbs: [get]
+  - apiGroups: [ai.aenix.io]
+    resources: [evaluationschedules]
+    verbs: [get, create, patch]
   # Only the resolver credential of this tier; no tenant-wide Secret reads.
   - apiGroups: [""]
     resources: [secrets]

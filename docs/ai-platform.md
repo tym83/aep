@@ -253,3 +253,12 @@ production access. Existing keys cannot be overwritten by a new issuance change;
 use explicit revoke or rotation requests. Native InferenceEndpoint and other AI
 kinds are not supported by this importer yet. Flux already excludes the entire
 `production/` directory, so it does not contend with `aep-change`.
+
+Model promotion installs one `EvaluationSchedule` per endpoint in production,
+using the completed production baseline's suite, HTTPS addresses and workload
+credential reference. It evaluates the promoted revision every minute, with the
+organization's quality metric and regression ceiling. The upstream schedule
+schema uses integer percentages, so fractional ceilings are rounded down. The
+change remains Applying until the monitor is saved. Rollback suspends this
+monitor; the next promotion replaces it. Missing production evaluation settings
+or foreign schedule ownership block application. No Secret contents are copied.
