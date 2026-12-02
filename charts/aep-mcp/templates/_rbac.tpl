@@ -3,7 +3,7 @@
 - apiGroups: [""]
   resources: [events, resourcequotas, persistentvolumeclaims]
   verbs: [get, list]
-{{- range $group, $resources := dict "apps.cozystack.io" (list "postgreses" "redises" "kuberneteses" "kubernetesnodeses" "kafkas" "rabbitmqs" "mysqls" "clickhouses") "helm.toolkit.fluxcd.io" (list "helmreleases") "postgresql.cnpg.io" (list "clusters") "kamaji.clastix.io" (list "tenantcontrolplanes") "kubevirt.io" (list "virtualmachineinstances") "backups.cozystack.io" (list "backups") }}
+{{- range $group, $resources := dict "ai.aenix.io" (list "models" "usagepolicies") "apps.cozystack.io" (list "postgreses" "redises" "kuberneteses" "kubernetesnodeses" "kafkas" "rabbitmqs" "mysqls" "clickhouses") "helm.toolkit.fluxcd.io" (list "helmreleases") "postgresql.cnpg.io" (list "clusters") "kamaji.clastix.io" (list "tenantcontrolplanes") "kubevirt.io" (list "virtualmachineinstances") "backups.cozystack.io" (list "backups") }}
 {{- $enabled := list }}
 {{- range $resources }}
 {{- if index $.Values.rbac.kinds . }}{{ $enabled = append $enabled . }}{{ end }}

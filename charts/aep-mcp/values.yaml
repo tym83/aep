@@ -27,6 +27,8 @@ organizations: []
 rbac:
   # Only these fixed, documented resource names can be granted. Disable absent CRDs.
   kinds:
+    models: true
+    usagepolicies: true
     postgreses: true
     redises: true
     kuberneteses: true
