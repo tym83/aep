@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"encoding/base64"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/tools/clientcmd"
 )
 
 const gitopsCPNamespace = "tenant-aep-cp"
@@ -232,8 +234,27 @@ func TestGitOpsAdmissionProtectsProduction(t *testing.T) {
 	}
 }
 
+const gitopsSourceKubeconfig = `apiVersion: v1
+kind: Config
+clusters:
+- name: aepcp
+  cluster:
+    server: https://kubernetes-aepcp.tenant-aep-cp.svc:6443
+    certificate-authority-data: Q0E=
+users:
+- name: admin
+  user:
+    token: secret-token
+contexts:
+- name: aepcp
+  context: {cluster: aepcp, user: admin}
+current-context: aepcp
+`
+
 func gitopsSession(o *api.Organization) (*session, *dynamicfake.FakeDynamicClient, *dynamicfake.FakeDynamicClient) {
-	mgmt := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
+	kubeconfig := secretObject(gitopsCPNamespace, "kubernetes-aepcp-admin-kubeconfig", map[string][]byte{"super-admin.svc": []byte(gitopsSourceKubeconfig)})
+	service := obj("v1", "Service", gitopsCPNamespace, "kubernetes-aepcp", M{"clusterIP": "10.96.3.226"})
+	mgmt := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme(), kubeconfig, service)
 	cp := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
 	read := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "acme-vcs-read", Namespace: "aep-system", Labels: map[string]string{OwnerLabel: "acme"}}, Data: map[string][]byte{"token": []byte("read-token")}}
 	s := &session{o: o, r: &Reconciler{Management: &Cluster{Dynamic: mgmt, Kube: kubefake.NewSimpleClientset(read)}, Options: Options{Namespace: "aep-system"}}, cp: &Cluster{Dynamic: cp}, resolved: &controlPlaneTarget{namespace: gitopsCPNamespace, cluster: "aepcp"}, tiers: map[string]*Cluster{}}
@@ -301,13 +322,30 @@ func TestGitOpsDelivery(t *testing.T) {
 		{[]string{"spec", "path"}, "./envs/dev"},
 		{[]string{"spec", "prune"}, true},
 		{[]string{"spec", "deletionPolicy"}, "Orphan"},
-		{[]string{"spec", "kubeConfig", "secretRef", "name"}, "kubernetes-aepcp-admin-kubeconfig"},
+		{[]string{"spec", "kubeConfig", "secretRef", "name"}, GitOpsKubeconfigName("acme")},
+		{[]string{"spec", "kubeConfig", "secretRef", "key"}, "value"},
 		{[]string{"spec", "sourceRef", "name"}, name},
 	} {
 		got, _, _ := unstructured.NestedFieldNoCopy(k.Object, check.path...)
 		if got != check.want {
 			t.Errorf("%v = %v, want %v", check.path, got, check.want)
 		}
+	}
+	// kustomize-controller runs on the host network in Cozystack and cannot
+	// resolve Service names: the derived kubeconfig dials the ClusterIP and
+	// verifies the certificate against the Service host name.
+	derived := get(mgmt, "v1", "secrets", gitopsCPNamespace, GitOpsKubeconfigName("acme"))
+	encoded, _, _ := unstructured.NestedString(derived.Object, "data", "value")
+	raw, _ := base64.StdEncoding.DecodeString(encoded)
+	cfg, loadErr := clientcmd.Load(raw)
+	if loadErr != nil {
+		t.Fatal(loadErr)
+	}
+	if c := cfg.Clusters["aepcp"]; c.Server != "https://10.96.3.226:6443" || c.TLSServerName != "kubernetes-aepcp.tenant-aep-cp.svc" || string(c.CertificateAuthorityData) != "CA" {
+		t.Fatalf("derived cluster %+v", c)
+	}
+	if cfg.AuthInfos["admin"].Token != "secret-token" {
+		t.Fatal("derived kubeconfig lost the credential")
 	}
 	// The Kustomization's Ready condition and revision become the condition.
 	k.Object["status"] = M{"lastAppliedRevision": "develop@sha1:abc", "observedGeneration": int64(0), "conditions": []any{M{"type": "Ready", "status": "True", "reason": "ReconciliationSucceeded"}}}

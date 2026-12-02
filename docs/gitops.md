@@ -241,9 +241,13 @@ The operator creates four objects named `aep-gitops-<org>` in the management
 namespace that holds the organization's control plane cluster
 (`tenant-aep-cp` for a legacy aep-cp, the ControlPlane's tenant namespace for
 a managed one): the read credential Secret, a ServiceAccount without a token,
-a `GitRepository` and a `Kustomization`. The Kustomization reads the
-control plane through its `kubernetes-<cluster>-admin-kubeconfig` Secret, the
-same reference the remote HelmReleases use, with `targetNamespace: <org>` and
+a `GitRepository`, a `Kustomization` and the kubeconfig Secret
+`aep-gitops-<org>-kubeconfig`. The operator derives that kubeconfig from the
+cluster's `kubernetes-<cluster>-admin-kubeconfig` Secret (`super-admin.svc`)
+and points it at the Service ClusterIP, keeping certificate verification on
+the Service host name: Cozystack runs kustomize-controller on the host network,
+where Service names do not resolve. The Kustomization uses it with
+`targetNamespace: <org>` and
 `serviceAccountName: aep-gitops-<org>`. kustomize-controller then
 impersonates `system:serviceaccount:<management namespace>:aep-gitops-<org>`
 on the control plane. That account exists only as a name there: nobody can
