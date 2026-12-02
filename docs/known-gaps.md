@@ -109,7 +109,11 @@
     storage, served without TLS inside the management cluster (the Cozystack
     application disables it). Its single unseal key and root token live in a
     Secret in the operator namespace, so whoever reads that Secret controls
-    every stored secret. There is no OIDC login to OpenBao yet: people write
-    secrets with tokens minted from the root token.
+    every stored secret. People sign in with OIDC, and the root token is the
+    break-glass credential.
+  - OIDC sign-in to OpenBao needs Keycloak client management
+    (`--keycloak-manage-clients`) and a management ingress controller of
+    Cozystack's layout: `ingress-nginx` pods in the namespace named after the
+    ingress class. OpenBao's own audit device is not configured.
   - A legacy aep-cp and external fleet clusters get no `default`
     ClusterSecretStore.

@@ -102,7 +102,7 @@ func TestOrganizationRepository(t *testing.T) {
 			t.Errorf("%s: denied: %v", ident(d), denied)
 		}
 	}
-	for _, kind := range []string{"Project", "Component", "Workload", "Resource"} {
+	for _, kind := range []string{"Project", "Component", "Workload", "Resource", "SecretReference"} {
 		if !kinds[kind] {
 			t.Errorf("no %s example", kind)
 		}
