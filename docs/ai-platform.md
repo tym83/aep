@@ -237,3 +237,19 @@ change waits for a new active key ID at the current generation; retries preserve
 replacement material even if status updates lag. No key material is stored in
 snapshots or returned by the change service. Resource credential rotation remains
 unsupported. Tier RBAC grants access only to the named workload kubeconfig.
+
+Production GitOps now accepts `APIKey` and `ModelApproval` declarations under
+`production/ai/`. Require `apiVersion: ai.aenix.io/v1alpha1`, explicit namespace
+`tenant-<org>-prod`, and annotation `ai.aenix.io/managed-by: gitops`. APIKey specs
+must match the supported issuance contract: service owner, project/component,
+explicit allowedModels, monthly budget and workload Secret target with key
+`api_key`. ModelApproval declarations contain only model (kind Model), digest and
+optional trustRemoteCode; approver identity and change evidence are supplied by
+AEP after review, never trusted from Git. AEP generates the approval object's
+name. Exported runtime status and approval attestations must be removed.
+
+Reviewed head and merge result must match. Deleting a declaration never revokes
+production access. Existing keys cannot be overwritten by a new issuance change;
+use explicit revoke or rotation requests. Native InferenceEndpoint and other AI
+kinds are not supported by this importer yet. Flux already excludes the entire
+`production/` directory, so it does not contend with `aep-change`.
