@@ -22,7 +22,7 @@ spec:
       imageRegistry: "${AEP_IMAGE_REGISTRY}"
     oidc:
       issuer: https://id.example.org/realms/aep
-    # SRE agents of these organizations may reach the MCP (docs/known-gaps.md).
+    # Compatibility for manual SRE agents; managed spec.sreAgent agents get operator NetworkPolicies.
     organizations:
       - name: acme
         tiers: [nonprod, prod]

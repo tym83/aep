@@ -123,7 +123,7 @@ platform decision outside AEP.
 
 Secrets the operator writes itself stay out of Git: with
 `keycloak.manageClients` it creates the per-organization change, Argo CD,
-publisher and ITSM client credentials (see
+publisher, ITSM and SRE agent client credentials (see
 [operator.md](operator.md#keycloak-clients)).
 
 ## ITSM bridges
@@ -686,3 +686,14 @@ does not apply to them. Rolling back is reverting the merge.
 - Deleting Organizations and ControlPlanes, which needs a maintenance window.
 - The Keycloak client of the change service's GitOps source and its optional
   commit status token (see [production](#production)).
+
+## SRE agents
+
+Declare `spec.sreAgent` on the Organization and supply its LLM/database Secret
+in `aep-<org>` using SOPS or External Secrets. Configure the platform operator's
+`sreAgent.chart`, endpoint and JWT values as described in
+[SRE agent](operator.md#sre-agent). Do not also reconcile a manual HelmRelease
+for the same agent: the operator owns `sre-agent` in `aep-<org>` and its MCP
+NetworkPolicy. The static MCP `organizations` list is only needed for agents
+outside operator management. The reference platform example does not install
+an SRE agent; add the spec and runtime Secret when enabling one.

@@ -34,7 +34,7 @@ func integrationSession(t *testing.T) *session {
 	o := argoOrg()
 	o.UID = "org-uid"
 	makeCluster := func() *Cluster {
-		d := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{gvr(ocAPI, "components"): "ComponentList", gvr(ocAPI, "projects"): "ProjectList"})
+		d := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{gvr("networking.k8s.io/v1", "networkpolicies"): "NetworkPolicyList", gvr(ocAPI, "components"): "ComponentList", gvr(ocAPI, "projects"): "ProjectList"})
 		// Dynamic fake does not implement SSA; retain ownership checks in apply().
 		d.PrependReactor("patch", "*", func(a ktesting.Action) (bool, runtime.Object, error) {
 			p := a.(ktesting.PatchAction)

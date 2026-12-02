@@ -123,6 +123,7 @@ func TestOperatorNamespaceDeletion(t *testing.T) {
 		object map[string]any
 		denied bool
 	}{
+		{"marked agent namespace", operator, ns(map[string]any{"aep.aenix.io/sre-agent": "true", "aep.aenix.io/organization": "uid"}), true},
 		{"marked bridge namespace", operator, ns(map[string]any{"aep.aenix.io/itsm-bridge": "true", "aep.aenix.io/organization": "uid"}), false},
 		{"tenant namespace", operator, ns(map[string]any{"aep.aenix.io/organization": "uid"}), true},
 		{"unlabelled namespace", operator, map[string]any{"metadata": map[string]any{"name": "kube-system"}}, true},
