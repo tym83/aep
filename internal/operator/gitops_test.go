@@ -121,8 +121,8 @@ func TestGitOpsRepositoryURLAndPath(t *testing.T) {
 	}
 }
 
-// The GitOps identity holds rights on developer kinds only: no platform
-// objects, roles, SecretReferences, status or anything outside OpenChoreo.
+// The GitOps identity holds rights on developer kinds and secret references
+// only: no platform objects, roles, status or anything outside OpenChoreo.
 func TestGitOpsRulesLeastPrivilege(t *testing.T) {
 	rules := GitOpsRules()
 	if len(rules) != 1 {
@@ -134,7 +134,7 @@ func TestGitOpsRulesLeastPrivilege(t *testing.T) {
 	}
 	for _, res := range r["resources"].([]any) {
 		name := res.(string)
-		if strings.Contains(name, "*") || strings.Contains(name, "/") || slices.Contains([]string{"secretreferences", "authzroles", "authzrolebindings", "environments", "dataplanes", "deploymentpipelines", "componentreleases", "workflowruns", "componenttypes", "traits", "workflows"}, name) {
+		if strings.Contains(name, "*") || strings.Contains(name, "/") || slices.Contains([]string{"authzroles", "authzrolebindings", "environments", "dataplanes", "deploymentpipelines", "componentreleases", "workflowruns", "componenttypes", "traits", "workflows"}, name) {
 			t.Errorf("GitOps identity may write %s", name)
 		}
 	}
@@ -198,7 +198,6 @@ func TestGitOpsAdmissionProtectsProduction(t *testing.T) {
 		t.Fatalf("policy matched another identity: %v", denied)
 	}
 	for _, tc := range []struct{ group, resource, ns string }{
-		{"openchoreo.dev", "secretreferences", "acme"},
 		{"openchoreo.dev", "environments", "acme"},
 		{"openchoreo.dev", "authzrolebindings", "acme"},
 		{"openchoreo.dev", "components", "other"},
@@ -218,6 +217,34 @@ func TestGitOpsAdmissionProtectsProduction(t *testing.T) {
 		if denied := admit(t, policies, gitopsRequest(identity, "CREATE", "acme", resource), M{"metadata": M{"name": "x"}, "spec": M{}}, nil); len(denied) > 0 {
 			t.Errorf("%s denied: %v", resource, denied)
 		}
+	}
+	// Secret references resolve in data planes only; the workflow plane's
+	// store holds operator credentials.
+	reference := func(target M) M {
+		spec := M{"template": M{}, "data": []any{M{"secretKey": "password", "remoteRef": M{"key": "db", "property": "password"}}}}
+		if target != nil {
+			spec["targetPlane"] = target
+		}
+		return M{"metadata": M{"name": "db"}, "spec": spec}
+	}
+	for _, tc := range []struct {
+		target  M
+		allowed bool
+	}{
+		{nil, true},
+		{M{"kind": "DataPlane", "name": "dev"}, true},
+		{M{"kind": "ClusterDataPlane", "name": "shared"}, true},
+		{M{"kind": "WorkflowPlane", "name": "nonprod"}, false},
+		{M{"kind": "ClusterWorkflowPlane", "name": "default"}, false},
+		{M{"kind": "ObservabilityPlane", "name": "default"}, false},
+	} {
+		denied := admit(t, policies, gitopsRequest(identity, "CREATE", "acme", "secretreferences"), reference(tc.target), nil)
+		if (len(denied) == 0) != tc.allowed {
+			t.Errorf("secret reference with target %v: denied %v, want allowed=%v", tc.target, denied, tc.allowed)
+		}
+	}
+	if denied := admit(t, policies, gitopsRequest(identity, "UPDATE", "acme", "secretreferences"), reference(M{"kind": "WorkflowPlane", "name": "nonprod"}), reference(nil)); len(denied) == 0 {
+		t.Error("an update retargeted a secret reference to the workflow plane")
 	}
 	component := func(autoDeploy bool) M { return M{"spec": M{"autoDeploy": autoDeploy}} }
 	if denied := admit(t, policies, gitopsRequest(identity, "CREATE", "acme", "components"), component(true), nil); len(denied) > 0 {
@@ -276,7 +303,7 @@ func TestGitOpsDelivery(t *testing.T) {
 			order = append(order, a.GetResource().Resource)
 		}
 	}
-	if len(order) != 8 || order[6] != "roles" || order[7] != "rolebindings" {
+	if len(order) != 10 || order[8] != "roles" || order[9] != "rolebindings" {
 		t.Fatalf("control plane creation order: %v", order)
 	}
 	name := GitOpsName("acme")
