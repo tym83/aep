@@ -46,6 +46,25 @@ type VCSSpec struct {
 	CredentialsSecretRef     SecretNameReference  `json:"credentialsSecretRef"`
 	CABundleSecretRef        *SecretNameReference `json:"caBundleSecretRef,omitempty"`
 }
+
+// GitOpsSpec declares the organization repository: a repository in the
+// corporate VCS group (spec.vcs) whose OpenChoreo objects are applied to the
+// organization namespace on the OpenChoreo control plane. It serves
+// non-production only; production bindings go through change requests.
+type GitOpsSpec struct {
+	// Repository is the repository path inside spec.vcs groupPath (GitLab,
+	// subgroups allowed) or org (GitHub, a single name).
+	Repository string `json:"repository"`
+	// Branch is the branch Flux follows; default main.
+	Branch string `json:"branch,omitempty"`
+	// Path is the directory inside the repository; default the root.
+	Path string `json:"path,omitempty"`
+	// Interval is how often Flux fetches and applies the repository, a Go
+	// duration between 1m and 24h; default 5m.
+	Interval string `json:"interval,omitempty"`
+	// Suspend stops applying new revisions without removing anything.
+	Suspend bool `json:"suspend,omitempty"`
+}
 type TierSpec struct {
 	ArgoCD   *ArgoCDSpec  `json:"argocd,omitempty"`
 	Cluster  ClusterSpec  `json:"cluster"`
@@ -82,6 +101,7 @@ const AdoptControlPlaneAnnotation = "aep.aenix.io/adopt-control-plane"
 
 type OrganizationSpec struct {
 	VCS          *VCSSpec            `json:"vcs,omitempty"`
+	GitOps       *GitOpsSpec         `json:"gitops,omitempty"`
 	Policy       PolicySpec          `json:"policy,omitempty"`
 	DisplayName  string              `json:"displayName"`
 	Profile      string              `json:"profile"`

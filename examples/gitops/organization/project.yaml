@@ -1,0 +1,12 @@
+# Objects carry no namespace: the operator's Flux Kustomization applies them
+# to the organization namespace (here acme) on the OpenChoreo control plane.
+apiVersion: openchoreo.dev/v1alpha1
+kind: Project
+metadata:
+  name: payments
+spec:
+  deploymentPipelineRef:
+    name: default
+  type:
+    kind: ClusterProjectType
+    name: default

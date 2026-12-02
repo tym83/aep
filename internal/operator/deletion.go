@@ -45,6 +45,14 @@ func (s *session) delete(ctx context.Context) error {
 	if e := s.controlPlane(ctx); e != nil {
 		return e
 	}
+	// Stop the organization repository first, orphaning its objects: Flux
+	// would otherwise recreate the Components and Projects that must be
+	// removed before teardown.
+	if t, e := s.target(ctx); e != nil {
+		return e
+	} else if e = s.cleanupGitOps(ctx, t); e != nil {
+		return e
+	}
 	if !s.o.Status.DeletionStarted {
 		// OpenChoreo keeps a DeploymentPipeline while any Project references it, so
 		// Projects must be gone before teardown starts, not only Components.

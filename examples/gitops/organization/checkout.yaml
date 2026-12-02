@@ -1,0 +1,28 @@
+# autoDeploy releases every change to the first environment of the
+# organization pipeline (dev). Promotion to stage is a ReleaseBinding;
+# promotion to prod is a change request, never a file in this repository.
+apiVersion: openchoreo.dev/v1alpha1
+kind: Component
+metadata:
+  name: checkout
+spec:
+  owner:
+    projectName: payments
+  componentType:
+    kind: ClusterComponentType
+    name: deployment/aep-worker
+  autoDeploy: true
+---
+apiVersion: openchoreo.dev/v1alpha1
+kind: Workload
+metadata:
+  name: checkout
+spec:
+  owner:
+    projectName: payments
+    componentName: checkout
+  container:
+    image: registry.example.org/acme/payments-checkout@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    env:
+      - key: LOG_LEVEL
+        value: info
