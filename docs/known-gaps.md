@@ -52,10 +52,13 @@
   [organization repository](gitops.md#organization-repository).
 - **Production merge requests have limits.** The GitOps source of the change
   service trusts the merge request review only as far as the VCS reports it:
-  GitLab approvals count when they were given after the merged head was
-  pushed (GitLab reports no commit per approval, and versions before
-  `approved_at` count nothing), GitHub reviews count on the merged head
-  commit. Branch protection that requires approvals is still the
+  GitLab reports no commit per approval, so an approval counts when it was
+  given after GitLab recorded the version that introduced the merged head, or
+  at any time when the merge request never had another head; GitHub reviews
+  count on the merged head commit. GitLab records a version about a second
+  after a push, so an approval given within that second after a later push
+  must be repeated, and a push within that second of opening the merge request
+  cannot be told apart from the original head. Branch protection that requires approvals is still the
   repository's business; without enough eligible approvals the change waits
   in Pending. Git is not reconciled against production: a change made later
   through the portal stays until the next merge request changes that entry,
