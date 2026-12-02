@@ -110,9 +110,13 @@ const (
 	RequireSecurityOnCall
 	RequireAIConditionalSecurity
 	RequirePlatform
+	RequireOrgAndPlatform
 )
 
 func RequirementFor(spec api.ChangeRequestSpec) DecisionRequirement {
+	if spec.Operation == api.OperationModelRetire {
+		return RequireOrgAndPlatform
+	}
 	if spec.Operation == api.OperationAIBudgetChange {
 		return RequirePlatform
 	}
@@ -151,6 +155,14 @@ func EligibleRole(spec api.ChangeRequestSpec, groups []string) (string, bool) {
 		return "", false
 	}
 	switch RequirementFor(spec) {
+	case RequireOrgAndPlatform:
+		if HasGroup(groups, GroupPlatformTeam) {
+			return RolePlatform, true
+		}
+		if HasGroup(groups, GroupApprover(spec.Organization)) {
+			return RoleApprover, true
+		}
+
 	case RequirePlatform:
 		if HasGroup(groups, GroupPlatformTeam) {
 			return RolePlatform, true
@@ -187,6 +199,9 @@ func ValidateRequester(spec api.ChangeRequestSpec) error {
 // account, and only groups matching the required role. The earliest eligible
 // decision wins so a race between approvers resolves deterministically.
 func EvaluateApprovals(spec api.ChangeRequestSpec, approvals []api.ChangeApproval) (api.ChangePhase, string, string) {
+	if spec.Operation == api.OperationModelRetire {
+		return evaluateRetirementApprovals(spec, approvals)
+	}
 	if spec.Operation == api.OperationModelPromote {
 		return EvaluateAIPromotionApprovals(spec, approvals, true)
 	}

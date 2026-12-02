@@ -1,9 +1,9 @@
 # AI platform integration
 
 The enterprise AI integration is under development. The organization API,
-AI audit receiver, read-only MCP tools, meter adapter and portal views are implemented. AI
-provisioning, bridge claims and governed lifecycle changes are
-not yet connected; setting `spec.ai` alone does not provision capacity.
+AI audit receiver, read-only MCP tools, meter adapter and portal views are implemented. Tier bootstrap enrollment, UsagePolicy, bridge claims and governed lifecycle
+changes are connected. Gateway organization policy and two governance operations
+remain integration gaps; `AIReady` deliberately stays Pending.
 
 ## Organization policy
 
@@ -128,7 +128,7 @@ The connection Secret contains `base_url`, `model`, and `api_key`. The bridge
 writes the first two; cozyai alone writes key material using the APIKey UID
 ownership annotation. The bridge never reads that material. Key parameters are
 immutable after binding. Production deletion retains both the APIKey (marked
-`aep.aenix.io/orphaned`) and its Secret. Revocation is described below; rotation remains pending. Deleting a retained
+`aep.aenix.io/orphaned`) and its Secret. Revocation and rotation are described below. Deleting a retained
 claim does not revoke access.
 
 `cozystack-bucket` uses Cozystack's native Bucket app, with one declared user
@@ -155,8 +155,7 @@ bridge revocation marker with field manager `aep-change`, then waits until
 cozyai reports the current generation Expired. The APIKey stays as a tombstone;
 the retained connection Secret is not read or modified. Revocation has no
 rollback: issue a new key instead. The operator binds the change controller's
-limited `get, patch` APIKey role in each tier namespace. Rotation and key
-issuance through ChangeRequests remain unimplemented.
+APIKey role in each tier namespace. Issuance and rotation are described below.
 
 `model-approve` uses a normal change with an organization approver, target kind
 `AI`, a tier environment, and desired `digest` (`sha256:<64 hex>`) plus optional
@@ -190,7 +189,7 @@ by model-promote/model-rollback to the same organization and production target.
 The EvaluationSchedule producer's optional namespace, endpoint and evaluation
 references are accepted with namespace/target confinement. The handler records
 a before snapshot, checks for stale targets, and applies with `aep-change`.
-Automatic creation/configuration of EvaluationSchedule remains pending.
+EvaluationSchedule creation and rollback suspension are described below.
 
 `ai-budget-change` targets the organization name with kind `AI` and a tier
 in `environment`. Desired fields are only `gpu` and/or `tokensMonthly`.
@@ -250,8 +249,7 @@ name. Exported runtime status and approval attestations must be removed.
 
 Reviewed head and merge result must match. Deleting a declaration never revokes
 production access. Existing keys cannot be overwritten by a new issuance change;
-use explicit revoke or rotation requests. Native InferenceEndpoint and other AI
-kinds are not supported by this importer yet. Flux already excludes the entire
+use explicit revoke or rotation requests. InferenceEndpoint import is described below; other AI kinds remain unsupported. Flux already excludes the entire
 `production/` directory, so it does not contend with `aep-change`.
 
 Model promotion installs one `EvaluationSchedule` per endpoint in production,
@@ -283,3 +281,15 @@ explicitly skipped when AI configuration is absent. No live AI matrix run has
 been performed. Created fixtures are named and labelled with the run ID; cleanup
 checks both and deletes only three allowed AI kinds with UID/resourceVersion
 preconditions, including unexpected successful production writes.
+
+`model-retire` requires distinct organization approver and platform identities,
+normal model, production tier, the retiring Model UID and `migrations` mapping
+endpoint names to `{revision, digest}`. Each replacement must already have been
+Applied to that endpoint by a promotion/rollback. The handler preserves public
+aliases, suspends the old canary monitor, removes retiring-model revisions and
+routes traffic to the replacement. It waits for each endpoint's current-generation
+Ready condition, rechecks consumers, then deletes the Model with UID/resourceVersion
+preconditions and waits for finalizers. New consumers or drift require another
+approval. Dependent models and LoRA adapters must be migrated separately before
+requesting retirement; their presence blocks this operation. No automatic model
+recreation or restoration of retired revisions is offered.

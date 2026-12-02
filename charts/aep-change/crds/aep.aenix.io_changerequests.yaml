@@ -84,6 +84,7 @@ spec:
                 - rollback
                 - resource-update
                 - resource-restore
+                - model-retire
                 - apikey-issue
                 - ai-budget-change
                 - model-promote
