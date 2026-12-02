@@ -27,8 +27,13 @@ func renderAPIChart(t *testing.T, chart, fixture string, extra ...string) []map[
 func TestChangeChartRBAC(t *testing.T) {
 	docs := renderAPIChart(t, "aep-change", "change.yaml", "-f", "../../charts/ci/change-tls.yaml")
 	roles, clusterRoles, orgClusterRoles, crds := 0, 0, 0, 0
+	aiRoles := 0
 	for _, doc := range docs {
 		switch doc["kind"] {
+		case "ClusterRoleBinding":
+			if doc["roleRef"].(map[string]any)["name"] == "management-test-ai-controller" {
+				t.Fatal("AI role must only be bound in tier namespaces")
+			}
 		case "CustomResourceDefinition":
 			if doc["metadata"].(map[string]any)["name"] != "changerequests.aep.aenix.io" {
 				t.Fatal("unexpected bundled CRD")
@@ -46,6 +51,17 @@ func TestChangeChartRBAC(t *testing.T) {
 				for _, rule := range role.Rules {
 					if slices.Contains(rule.Resources, "secrets") || (role.Name == "management-test-org-api" && !slices.Equal(rule.APIGroups, []string{"aep.aenix.io"})) {
 						t.Fatalf("%s grants more than organization ChangeRequest rights: %v", role.Name, rule)
+					}
+				}
+			} else if doc["kind"] == "ClusterRole" && role.Name == "management-test-ai-controller" {
+				aiRoles++
+				expected := map[string][]string{"apikeys": {"get", "patch"}, "models": {"get"}, "modelapprovals": {"get", "create", "patch"}}
+				if len(role.Rules) != len(expected) {
+					t.Fatal("unexpected AI role rules")
+				}
+				for _, rule := range role.Rules {
+					if len(rule.Resources) != 1 || !slices.Equal(rule.APIGroups, []string{"ai.aenix.io"}) || !slices.Equal(rule.Verbs, expected[rule.Resources[0]]) {
+						t.Fatalf("unexpected AI privilege: %+v", rule)
 					}
 				}
 			} else if doc["kind"] == "ClusterRole" {
@@ -81,7 +97,7 @@ func TestChangeChartRBAC(t *testing.T) {
 			}
 		}
 	}
-	if roles != 5 || clusterRoles != 1 || orgClusterRoles != 2 || crds != 1 {
+	if roles != 5 || clusterRoles != 1 || orgClusterRoles != 2 || crds != 1 || aiRoles != 1 {
 		t.Fatalf("incomplete RBAC/CRD: roles=%d clusterRoles=%d orgClusterRoles=%d crds=%d", roles, clusterRoles, orgClusterRoles, crds)
 	}
 }

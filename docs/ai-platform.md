@@ -155,3 +155,11 @@ the retained connection Secret is not read or modified. Revocation has no
 rollback: issue a new key instead. The operator binds the change controller's
 limited `get, patch` APIKey role in each tier namespace. Rotation and key
 issuance through ChangeRequests remain unimplemented.
+
+`model-approve` uses a normal change with an organization approver, target kind
+`AI`, a tier environment, and desired `digest` (`sha256:<64 hex>`) plus optional
+`trustRemoteCode`. It snapshots the model UID, spec and resolved digest before
+approval, rejects later changes, and creates a GitOps-managed ModelApproval
+with the approver identity and `aep-change` field ownership. Applied status
+requires cozyai to validate the approval. Self-approval and both OIDC and
+Kubernetes service-account decisions are excluded.

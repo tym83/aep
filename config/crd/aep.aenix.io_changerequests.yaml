@@ -84,6 +84,7 @@ spec:
                 - rollback
                 - resource-update
                 - resource-restore
+                - model-approve
                 - apikey-revoke
                 - credential-rotate
                 - policy-exception

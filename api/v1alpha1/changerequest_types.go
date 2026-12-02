@@ -7,10 +7,11 @@ import (
 
 // ChangeOperation is the typed operation a ChangeRequest asks for. Every
 // operation has its own desired-payload schema and handler.
-// +kubebuilder:validation:Enum=apikey-revoke;promote;rollback;resource-update;resource-restore;credential-rotate;policy-exception;breakglass;organization-change;cluster-attach;cluster-detach;machine-approve;machine-decommission;decommission
+// +kubebuilder:validation:Enum=model-approve;apikey-revoke;promote;rollback;resource-update;resource-restore;credential-rotate;policy-exception;breakglass;organization-change;cluster-attach;cluster-detach;machine-approve;machine-decommission;decommission
 type ChangeOperation string
 
 const (
+	OperationModelApprove        ChangeOperation = "model-approve"
 	OperationAPIKeyRevoke        ChangeOperation = "apikey-revoke"
 	OperationPromote             ChangeOperation = "promote"
 	OperationRollback            ChangeOperation = "rollback"

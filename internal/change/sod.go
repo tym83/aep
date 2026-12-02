@@ -92,7 +92,7 @@ func HasGroup(groups []string, want string) bool {
 // IsServiceAccount reports whether the identity is a service account, which
 // can never decide a change: decisions require a human's own token.
 func IsServiceAccount(user string) bool {
-	return user == "" || strings.HasPrefix(user, "service-account-")
+	return user == "" || strings.HasPrefix(user, "service-account-") || strings.HasPrefix(user, "system:serviceaccount:")
 }
 
 // DecisionRequirement classifies which role may decide a change.
