@@ -36,10 +36,7 @@ func (s *suite) latest(org int, kind, name string) string {
 	})
 	return release
 }
-func (s *suite) binding(f fixture, environment string, project bool) map[string]any {
-	if project {
-		return map[string]any{"environment": environment, "mode": "Manage", "owner": map[string]any{"projectName": f.project}, "projectRelease": f.projectRelease}
-	}
+func (s *suite) binding(f fixture, environment string) map[string]any {
 	return map[string]any{"environment": environment, "owner": map[string]any{"projectName": f.project, "resourceName": f.resource}, "resourceRelease": f.resourceRelease, "retainPolicy": "Delete"}
 }
 func (s *suite) expand(v any, org int, name string) any {
@@ -83,8 +80,16 @@ func (s *suite) setup(org int) {
 	f.resourceRelease = s.latest(org, "resources", f.resource)
 	s.fixtures[org] = f
 	s.createOC(org, "developer", "components", f.component, s.expand(s.c.Resources.ComponentSpec, org, f.component).(map[string]any))
-	s.createOC(org, "developer", "projectreleasebindings", f.project+"-"+s.c.Resources.Environment, s.binding(f, s.c.Resources.Environment, true))
-	s.createOC(org, "developer", "resourcereleasebindings", f.resource+"-"+s.c.Resources.Environment, s.binding(f, s.c.Resources.Environment, false))
+	// The operator binds every project to its nonprod first environment; a
+	// developer binding of the same name would race it.
+	binding := f.project + "-" + s.c.Resources.Environment
+	s.cleanupObject(org, "projectreleasebindings", binding)
+	s.wait("operator binds the project to "+s.c.Resources.Environment, func() bool {
+		code, raw := s.call(org, "developer", "openchoreo", "GET", s.oc(org, "/projectreleasebindings/"+binding), nil, nil)
+		v := map[string]any{}
+		return code == 200 && json.Unmarshal([]byte(raw), &v) == nil && str(v, "spec.projectRelease") == f.projectRelease
+	})
+	s.createOC(org, "developer", "resourcereleasebindings", f.resource+"-"+s.c.Resources.Environment, s.binding(f, s.c.Resources.Environment))
 	s.fixtures[org].change = s.newChange(org, "developer", "change", "promote", f.resource, f.resourceRelease)
 }
 func (s *suite) newChange(org int, role, endpoint, operation, name, release string) string {

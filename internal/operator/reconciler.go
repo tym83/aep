@@ -90,9 +90,12 @@ type session struct {
 	resolved *controlPlaneTarget
 	// gitopsMessage is the GitOpsReady message after a successful step.
 	gitopsMessage string
+	// projectBindingsMessage is the ProjectBindingsReady message after a
+	// successful step.
+	projectBindingsMessage string
 }
 
-var conditionTypes = []string{"TenantsReady", ComponentAccessCondition, "ClustersReady", "NetworkPathsReady", "DataPlanesConnected", "PoliciesReady", "OpenChoreoNamespaceReady", "BridgesReady", "AccessReady", KeycloakClientsCondition, "SecretStoreReady", "VCSReady", GitOpsCondition, "ArgoCDReady"}
+var conditionTypes = []string{"TenantsReady", ComponentAccessCondition, "ClustersReady", "NetworkPathsReady", "DataPlanesConnected", "PoliciesReady", "OpenChoreoNamespaceReady", "BridgesReady", "AccessReady", KeycloakClientsCondition, "SecretStoreReady", "VCSReady", GitOpsCondition, ProjectBindingsCondition, "ArgoCDReady"}
 
 func retryLimiter() workqueue.TypedRateLimiter[ctrl.Request] {
 	return workqueue.NewTypedItemExponentialFailureRateLimiter[ctrl.Request](5*time.Millisecond, 2*time.Minute)
@@ -188,6 +191,9 @@ func (s *session) steps() []reconcileStep {
 		// The organization repository confines its identity before Flux
 		// applies anything; it reads the same VCS read credential.
 		{name: GitOpsCondition, run: s.gitops, message: func() string { return s.gitopsMessage }, reason: gitOpsReason},
+		// Projects, including those the repository just applied, get their
+		// first environment binding; production is never bound.
+		{name: ProjectBindingsCondition, run: s.projectBindings, message: func() string { return s.projectBindingsMessage }},
 		{name: "ArgoCDReady", run: s.argocd},
 	}
 }
@@ -264,6 +270,9 @@ func organizationStepPolicy(o *api.Organization, steps []reconcileStep) []reconc
 		case GitOpsCondition:
 			// Repository content is the developers'; a failing revision
 			// does not hold the Organization.
+			out[i].nonBlocking = true
+		case ProjectBindingsCondition:
+			// A project that cannot be bound breaks that project only.
 			out[i].nonBlocking = true
 		case "ArgoCDReady":
 			out[i].nonBlocking = true
