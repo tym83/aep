@@ -111,7 +111,7 @@ active AEP RateCard currency, a monthly token budget and a 100% `block-new`
 threshold. It refuses to adopt policies owned by another administrator. A
 versioned `aep-ai-desired` ConfigMap records the remaining desired settings;
 it is not a gateway policy and has no runtime consumer yet. `AIReady` remains
-False/Pending until GPU budget and gateway policy integration is implemented.
+False/Pending until bootstrap is ready and gateway policy integration is implemented.
 Other organization steps continue, but the organization stays Pending. With no
 `spec.ai`, this step does not contact cozyai and succeeds.
 
@@ -203,3 +203,19 @@ requested budget fields with UID/resourceVersion preconditions, and preserves
 model/provider/guardrail policy. This requires the change controller's
 organization-patch capability; HTTP callers still cannot patch organizations
 directly through the change API.
+
+GPU budgets now use cozyai's documented bootstrap enrollment contract. The
+operator writes `ConfigMap/tenant-<org>-<tier>` in `aiBootstrapNamespace`
+(default `cozy-ai`), labelled `ai.aenix.io/bootstrap=true` and GitOps-managed.
+Its `config.json` uses `bootstrap.ai.aenix.io/v1alpha1` and one budget per class,
+with `nominal == hard == spec.ai.tiers.<tier>.gpu[class]`. Chart pins and public
+meter configuration inherit provider-owned `cozyai-bootstrap-defaults`.
+Bootstrap resolves the AEP apps cluster and owns remote Kueue/ResourceQuota;
+AEP never writes competing queues. GPUClass remains the provider hardware
+catalog. AIReady waits for `ai.aenix.io/bootstrap-state: Ready`, and still stays
+Pending until the gateway organization-policy integration exists.
+
+Organization teardown waits for bootstrap's enrollment finalizers before
+removing workload-cluster credentials. Retained Bucket/Qdrant apps and AI keys
+without a current Expired status block tenant deletion, even after their claims
+are gone. Revoke AI keys through ChangeRequests before deleting the organization.

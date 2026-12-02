@@ -130,3 +130,6 @@ itsm:
 
 # Public HTTPS cozyai gateway base URL; empty disables LLM claims.
 aiGatewayURL: ""
+
+# Namespace containing cozyai bootstrap defaults and tier enrollments.
+aiBootstrapNamespace: cozy-ai

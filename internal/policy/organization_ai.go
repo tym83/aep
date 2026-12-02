@@ -35,6 +35,9 @@ func ValidateOrganizationAI(o *api.Organization) error {
 	}
 	for _, tier := range slices.Sorted(maps.Keys(a.Tiers)) {
 		t := a.Tiers[tier]
+		if len(t.GPU) > 16 {
+			return fmt.Errorf("AI tier %s has %d GPU classes; bootstrap supports at most 16", tier, len(t.GPU))
+		}
 		i := slices.Index(tiers, tier)
 		if i < 0 {
 			return fmt.Errorf("ai tier %s is not provisioned by profile %s", tier, o.Spec.Profile)

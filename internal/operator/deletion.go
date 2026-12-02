@@ -71,6 +71,9 @@ func (s *session) delete(ctx context.Context) error {
 			}
 		}
 		for _, t := range Tiers(s.o) {
+			if err := s.retainedAIDataServices(ctx, t); err != nil {
+				return err
+			}
 			ns := TenantNamespace(s.o.Name, t)
 			_, e := s.r.Management.get(ctx, appsAPI, "kuberneteses", ns, "apps")
 			if errors.IsNotFound(e) {
@@ -116,6 +119,9 @@ func (s *session) delete(ctx context.Context) error {
 		if e := s.r.Status().Update(ctx, s.o); e != nil {
 			return e
 		}
+	}
+	if err := s.cleanupAI(ctx); err != nil {
+		return err
 	}
 	// Organizations created by older releases carry admission rules that block finalizer release.
 	if _, e := s.cp.get(ctx, "v1", "namespaces", "", s.o.Name); e == nil {

@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -104,5 +105,95 @@ func TestAIMissingRateCardDoesNotInventCurrency(t *testing.T) {
 	}
 	if err := s.ai(context.Background()); err == nil || !strings.Contains(err.Error(), "no rate card") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAIBootstrapEnrollmentAndCleanup(t *testing.T) {
+	ctx := context.Background()
+	s := aiSession(t)
+	s.o.Spec.Quotas["gpu"] = "3"
+	nonprod := s.o.Spec.AI.Tiers["nonprod"]
+	nonprod.GPU = map[string]int64{"h100": 1, "a100": 1}
+	s.o.Spec.AI.Tiers["nonprod"] = nonprod
+	prod := s.o.Spec.AI.Tiers["prod"]
+	prod.GPU = map[string]int64{"h100": 1}
+	s.o.Spec.AI.Tiers["prod"] = prod
+	if err := s.ai(ctx); err == nil || !strings.Contains(err.Error(), "bootstrap") {
+		t.Fatalf("got %v", err)
+	}
+	for _, tier := range []string{"nonprod", "prod"} {
+		tenant := TenantNamespace(s.o.Name, tier)
+		cm, err := s.r.Management.get(ctx, "v1", "configmaps", "cozy-ai", tenant)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cm.GetLabels()["ai.aenix.io/bootstrap"] != "true" || cm.GetLabels()[OwnerLabel] != string(s.o.UID) || cm.GetAnnotations()["ai.aenix.io/managed-by"] != "gitops" {
+			t.Fatal(cm)
+		}
+		var enrollment struct {
+			APIVersion string `json:"apiVersion"`
+			Tenant     string `json:"tenant"`
+			Budgets    []struct {
+				Class         string `json:"class"`
+				Nominal, Hard int64
+			} `json:"budgets"`
+		}
+		if err := json.Unmarshal([]byte(hrField(t, cm, "data", "config.json").(string)), &enrollment); err != nil {
+			t.Fatal(err)
+		}
+		if enrollment.APIVersion != "bootstrap.ai.aenix.io/v1alpha1" || enrollment.Tenant != tenant || len(enrollment.Budgets) != len(s.o.Spec.AI.Tiers[tier].GPU) {
+			t.Fatal(enrollment)
+		}
+		for _, b := range enrollment.Budgets {
+			if b.Nominal != b.Hard || b.Hard != s.o.Spec.AI.Tiers[tier].GPU[b.Class] {
+				t.Fatal(b)
+			}
+		}
+	}
+	// Ordered deletion waits between tiers; remote cleanup belongs to bootstrap.
+	for i := 0; i < 2; i++ {
+		if err := s.cleanupAI(ctx); err == nil {
+			t.Fatal("deletion must wait")
+		}
+	}
+	if err := s.cleanupAI(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRetainedAIKeyBlocksOrganizationDeletion(t *testing.T) {
+	ctx := context.Background()
+	s := aiSession(t)
+	s.r.Management, _, _ = fakeCluster()
+	key := obj(aiAPI, "APIKey", "tenant-acme-prod", "retained", M{})
+	key.SetGeneration(2)
+	key.Object["status"] = M{"phase": "Active", "observedGeneration": int64(2)}
+	ri := s.r.Management.resource(aiAPI, "apikeys", key.GetNamespace())
+	if _, err := ri.Create(ctx, key, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.retainedAIDataServices(ctx, "prod"); err == nil {
+		t.Fatal("active key did not block deletion")
+	}
+	key.Object["status"] = M{"phase": "Expired", "observedGeneration": int64(1)}
+	if _, err := ri.Update(ctx, key, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.retainedAIDataServices(ctx, "prod"); err == nil {
+		t.Fatal("stale revocation allowed deletion")
+	}
+	key.Object["status"] = M{"phase": "Expired", "observedGeneration": int64(2)}
+	if _, err := ri.Update(ctx, key, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.retainedAIDataServices(ctx, "prod"); err != nil {
+		t.Fatal(err)
+	}
+	bucket := obj(appsAPI, "Bucket", "tenant-acme-prod", "retained", M{})
+	if _, err := s.r.Management.resource(appsAPI, "buckets", bucket.GetNamespace()).Create(ctx, bucket, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.retainedAIDataServices(ctx, "prod"); err == nil {
+		t.Fatal("retained bucket allowed deletion")
 	}
 }
