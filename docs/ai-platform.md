@@ -139,11 +139,13 @@ native Qdrant app with the usual tier sizing bounds and returns `endpoint` and
 `api_key`. The app's default internal HTTP endpoint is used. Enable these with
 `Bucket`/`Qdrant` in allowed service kinds.
 
-**Qdrant dependency:** the inspected Cozystack chart does not expose its
-`<release>-apikey` as a TenantSecret. Qdrant connection delivery therefore
-fails closed until Cozystack supplies that projection. AEP does not grant the
-bridge unrestricted management Secret reads as a workaround. Both apps and
-their connection schemas have unit coverage; live delivery is not verified.
+The Cozystack chart keeps the Qdrant API key private. The operator therefore
+adds a `get` grant for the exact `<release>-apikey` Secret names of bridge
+Qdrant bindings with matching organization, tier, cluster ID and deterministic
+claim-derived name. The bridge cannot list/watch Secrets or read other names.
+New bindings wait for this grant during the next organization reconciliation.
+Removing a binding removes its grant. This avoids requiring a TenantSecret
+projection or tenant-wide management Secret access.
 
 `apikey-revoke` is now executable as a standard change: target kind `AI`,
 target name equal to the APIKey name, environment `prod` or `nonprod`, and

@@ -47,12 +47,22 @@ func TestDataApplicationConnections(t *testing.T) {
 			sec := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "core.cozystack.io/v1alpha1", "kind": "TenantSecret", "data": data}}
 			sec.SetNamespace(r.TenantNamespace)
 			sec.SetName(name)
-			// Missing projection must fail closed; never fall back to management Secrets.
+			// Missing credentials must fail closed. Bucket uses TenantSecret; Qdrant
+			// uses only the exact native Secret named by its verified application.
 			if _, err := r.connect(ctx, c, m, app.GetName()); err == nil {
 				t.Fatal("missing TenantSecret accepted")
 			}
 			if _, err := d.Resource(TenantSecrets).Namespace(r.TenantNamespace).Create(ctx, sec, metav1.CreateOptions{}); err != nil {
 				t.Fatal(err)
+			}
+			if kind == "Qdrant" {
+				if _, err := r.connect(ctx, c, m, app.GetName()); err == nil {
+					t.Fatal("Qdrant must not take credentials from a different source")
+				}
+				source := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: r.TenantNamespace, Name: name}, Data: map[string][]byte{"api-key": []byte("test-key")}}
+				if err := r.Management.Create(ctx, source); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if _, err := r.connect(ctx, c, m, app.GetName()); err != nil {
 				t.Fatal(err)

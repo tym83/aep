@@ -101,7 +101,21 @@ func (r *Reconciler) connect(ctx context.Context, c *api.ServiceClaim, m kinds.M
 	if key == "" {
 		key = username
 	}
-	password, e := r.credential(ctx, m.Secret(name), key)
+	var password []byte
+	if c.Spec.Kind == "Qdrant" {
+		// The operator grants get on this exact name after verifying the binding.
+		// No tenant-wide Secret read, list or watch is needed.
+		secret := &corev1.Secret{}
+		e = r.Management.Get(ctx, types.NamespacedName{Namespace: r.TenantNamespace, Name: m.Secret(name)}, secret)
+		if e == nil {
+			password = secret.Data[key]
+			if len(password) == 0 {
+				e = fmt.Errorf("Qdrant API key is not available")
+			}
+		}
+	} else {
+		password, e = r.credential(ctx, m.Secret(name), key)
+	}
 	if e != nil {
 		return false, e
 	}

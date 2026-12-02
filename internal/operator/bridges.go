@@ -69,6 +69,13 @@ func (s *session) bridges(ctx context.Context) error {
 		}
 		role := obj("rbac.authorization.k8s.io/v1", "Role", tenant, name, nil)
 		role.Object["rules"] = bridgeRules()
+		keyRule, err := s.qdrantKeyRule(ctx, tier)
+		if err != nil {
+			return err
+		}
+		if keyRule != nil {
+			role.Object["rules"] = append(role.Object["rules"].([]any), keyRule)
+		}
 		if e = s.r.Management.apply(ctx, s.o, "roles", role); e != nil {
 			return e
 		}

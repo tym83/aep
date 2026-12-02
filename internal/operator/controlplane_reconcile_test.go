@@ -55,6 +55,7 @@ func fakeCluster(objects ...runtime.Object) (*Cluster, *dynamicfake.FakeDynamicC
 		{appsAPI, "kubernetesnodeses", "KubernetesNodesList"},
 		{appsAPI, "kuberneteses", "KubernetesList"},
 		{appsAPI, "postgreses", "PostgresList"},
+		{appsAPI, "qdrants", "QdrantList"},
 		{appsAPI, "tenants", "TenantList"},
 		{"v1", "secrets", "SecretList"},
 		{ocAPI, "clusterauthzrolebindings", "ClusterAuthzRoleBindingList"},
