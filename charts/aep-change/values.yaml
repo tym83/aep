@@ -27,10 +27,15 @@ openchoreo:
   apiUrl: ""
   tokenUrl: ""
   clientIdTemplate: aep-change-{org}
+  # Must match the operator's componentAccess.change.secretNameTemplate.
   secretNameTemplate: aep-change-{org}
 orgNamespaceTemplate: tenant-{org}
-# Required organization names. RBAC namespaces and Secret names are derived from
-# the templates above. Namespaces and credential Secrets must already exist.
+# Deprecated; removed in the next release. The AEP operator grants both
+# ServiceAccounts access to every Organization's tenant-<org> namespace from
+# the Organization objects (operator values componentAccess.change). Listing an
+# organization here still renders the old static Roles; they do not conflict
+# with the operator's bindings, which have other names. With a custom
+# orgNamespaceTemplate the operator's grants do not apply: keep the list.
 organizations: []
 # Optional ConfigMap with ca.crt (PEM bundle), mounted in both pods.
 # Include all required public/private roots when overriding the system bundle.

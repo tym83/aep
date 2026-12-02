@@ -4,21 +4,22 @@ The AI layer adds infrastructure evidence to the upstream OpenChoreo SRE agent.
 It does not implement a new agent or apply remediation. Deploy one agent and one
 report database per organization; proposed changes remain ChangeRequest drafts.
 The management-cluster MCP and the control-plane alert router are separate binaries
-with separate Kubernetes credentials. No changes to the organization operator are
-required by this implementation. The `charts/aep-mcp` chart installs the MCP
+with separate Kubernetes credentials. The organization operator only binds the
+MCP's tier access in each Organization's namespaces. The `charts/aep-mcp` chart installs the MCP
 deployment, scoped RBAC, TLS and NetworkPolicy, with an optional alert router.
 
 ## Installing the evidence chart
 
 Install once per cluster in `aep-system` (component resources target that namespace;
-tier Roles and RoleBindings target the listed tenant namespaces):
+the operator binds the tier access in each Organization's tenant namespaces):
 
 ```sh
 helm upgrade --install cozystack-mcp charts/aep-mcp --namespace aep-system \
   --create-namespace -f mcp-values.yaml
 ```
 
-Example `mcp-values.yaml` (tier namespaces and Organizations must already exist):
+Example `mcp-values.yaml` (`organizations` only opens the NetworkPolicy to the
+`aep-<org>` agent namespaces; tier access comes from the operator):
 
 ```yaml
 global:
@@ -162,7 +163,12 @@ scrape/ingestion time. PVC queries use exact namespace and CNPG-labeled PVC name
 No arbitrary PromQL, endpoint, management Node or LINSTOR topology query is exposed.
 
 The chart installs a ClusterRole with **get/list organizations.aep.aenix.io only**, plus
-Roles and RoleBindings in each allowed tier for get/list on the following explicit resources:
+the ClusterRole `aep-system-<release>-tenant` with get/list on the following explicit
+resources. The AEP operator binds it in `tenant-<org>-<tier>` for every tier of
+every Organization (operator values `componentAccess.mcp`, release
+`cozystack-mcp` by default; see [component access](operator.md#component-access)),
+so a new organization needs no chart upgrade. The `organizations` list still
+renders the old per-tier Roles for one release and is deprecated for RBAC:
 
 - core: events, resourcequotas, persistentvolumeclaims;
 - apps.cozystack.io: postgreses, redises, kuberneteses, kubernetesnodeses,

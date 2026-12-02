@@ -65,6 +65,12 @@ spec:
             - {{ printf "--tenant-egress-workaround=%t" .Values.tenantEgressWorkaround | quote }}
             - {{ printf "--prune-bootstrap-bindings=%t" .Values.pruneBootstrapBindings | quote }}
             - {{ printf "--bootstrap-binding-system-clients=%s" .Values.bootstrapBindingSystemClients | quote }}
+            {{- $ca := include "aep.componentAccess" . | fromJson }}
+            - {{ printf "--change-release=%s" $ca.changeRelease | quote }}
+            - {{ printf "--change-service-account-namespace=%s" $ca.changeNamespace | quote }}
+            - {{ printf "--change-secret-name-template=%s" $ca.changeSecretNameTemplate | quote }}
+            - {{ printf "--mcp-release=%s" $ca.mcpRelease | quote }}
+            - {{ printf "--mcp-service-account-namespace=%s" $ca.mcpNamespace | quote }}
             - {{ printf "--keycloak-enabled=%t" .Values.keycloak.enabled | quote }}
             {{- /* The issuer also configures tenant Argo CD sign-in, without group management. */}}
             {{- with .Values.keycloak.url }}
