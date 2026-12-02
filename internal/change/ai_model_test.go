@@ -24,6 +24,7 @@ func modelApprovalRequest() *api.ChangeRequest {
 func TestModelApprove(t *testing.T) {
 	ctx := context.Background()
 	cr := modelApprovalRequest()
+	cr.Spec.Desired = rawJSON(`{"digest":"sha256:` + strings.Repeat("a", 64) + `","trustRemoteCode":true,"expiresAt":"2099-01-01T00:00:00Z"}`)
 	model := aiObject(cr, "Model", "model")
 	model.SetUID("model-uid")
 	model.SetGeneration(1)
@@ -52,7 +53,7 @@ func TestModelApprove(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := approved.Object["spec"].(map[string]any)
-	if spec["approvedBy"] != "bob" || spec["trustRemoteCode"] != true || approved.GetAnnotations()["ai.aenix.io/managed-by"] != "gitops" {
+	if spec["expiresAt"] != "2099-01-01T00:00:00Z" || spec["approvedBy"] != "bob" || spec["trustRemoteCode"] != true || approved.GetAnnotations()["ai.aenix.io/managed-by"] != "gitops" {
 		t.Fatal(approved)
 	}
 	approved.Object["status"] = map[string]any{"valid": true}
@@ -91,5 +92,20 @@ func TestModelApproveValidation(t *testing.T) {
 	cr.Spec.Desired = rawJSON(`{"digest":"not-a-digest"}`)
 	if err := ValidateSpec(cr.Spec, testNow); err == nil {
 		t.Fatal("unpinned digest accepted")
+	}
+}
+
+func TestModelApprovalExpiryValidation(t *testing.T) {
+	cr := modelApprovalRequest()
+	d, _ := DesiredMap(cr.Spec)
+	d["expiresAt"] = "2099-01-01T00:00:00Z"
+	if err := requireModelApprove(cr.Spec, d, testNow); err != nil {
+		t.Fatal(err)
+	}
+	for _, expiry := range []string{"yesterday", "2000-01-01T00:00:00Z"} {
+		d["expiresAt"] = expiry
+		if err := requireModelApprove(cr.Spec, d, testNow); err == nil {
+			t.Fatal("expired or invalid approval admitted")
+		}
 	}
 }

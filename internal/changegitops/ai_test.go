@@ -88,9 +88,16 @@ spec:
 	if err != nil || len(p) != 1 || len(skipped) != 0 || p[0].Spec.Operation != api.OperationModelApprove || p[0].Spec.Target.Name != "model" {
 		t.Fatalf("%v %v %v", p, skipped, err)
 	}
-	if _, err := Parse("production/ai/model.yaml", []byte(doc+"  approvedBy: forged\n")); err == nil {
-		t.Fatal("forged approval accepted")
+	exported := doc + "  approvedBy: forged\n  changeRequest: old/request\n  reason: old approval\n  expiresAt: '2099-01-01T00:00:00Z'\n"
+	imported, _, err := Plan(testOrg(), []FileVersions{{Path: "production/ai/model.yaml", Head: []byte(exported), Merged: []byte(exported)}})
+	if err != nil || len(imported) != 1 {
+		t.Fatalf("export: %v %v", imported, err)
 	}
+	desired, _ := change.DesiredMap(imported[0].Spec)
+	if desired["approvedBy"] != nil || desired["changeRequest"] != nil || desired["reason"] != nil || desired["expiresAt"] != "2099-01-01T00:00:00Z" || imported[0].Spec.Requester != "" {
+		t.Fatal("exported identity became authority or expiry was dropped")
+	}
+
 	p, skipped, err = Plan(testOrg(), []FileVersions{{Path: "production/ai/key.yaml", Base: []byte(aiKeyDeclaration)}})
 	if err != nil || len(p) != 0 || len(skipped) != 1 {
 		t.Fatal("deletion must not revoke a production key")
@@ -142,5 +149,25 @@ spec:
 	p, skipped, err = Plan(testOrg(), []FileVersions{{Path: "production/ai/endpoint.yaml", Head: []byte(doc), Merged: []byte(altered)}})
 	if err != nil || len(p) != 0 || len(skipped) != 1 {
 		t.Fatal("unreviewed weights accepted")
+	}
+}
+
+func TestAIKeyGitOpsRevocationAndRotation(t *testing.T) {
+	for _, operation := range []string{"apikey-revoke", "credential-rotate"} {
+		doc := strings.Replace(aiKeyDeclaration, "annotations: {ai.aenix.io/managed-by: gitops}", "annotations: {ai.aenix.io/managed-by: gitops, aep.aenix.io/operation: "+operation+", aep.aenix.io/target-uid: key-uid}", 1)
+		planned, skipped, err := Plan(testOrg(), []FileVersions{{Path: "production/ai/key.yaml", Head: []byte(doc), Merged: []byte(doc)}})
+		if err != nil || len(planned) != 1 || len(skipped) != 0 || planned[0].Spec.Operation != api.ChangeOperation(operation) {
+			t.Fatalf("%v %v %v", planned, skipped, err)
+		}
+		desired, _ := change.DesiredMap(planned[0].Spec)
+		if len(desired) != 1 || desired["uid"] != "key-uid" {
+			t.Fatal(desired)
+		}
+		spec := planned[0].Spec
+		spec.Requester = "developer"
+		spec.Justification = "Reviewed key lifecycle"
+		if err := change.ValidateSpec(spec, testNow); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

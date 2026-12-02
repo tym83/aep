@@ -242,14 +242,17 @@ Production GitOps now accepts `APIKey` and `ModelApproval` declarations under
 `tenant-<org>-prod`, and annotation `ai.aenix.io/managed-by: gitops`. APIKey specs
 must match the supported issuance contract: service owner, project/component,
 explicit allowedModels, monthly budget and workload Secret target with key
-`api_key`. ModelApproval declarations contain only model (kind Model), digest and
-optional trustRemoteCode; approver identity and change evidence are supplied by
-AEP after review, never trusted from Git. AEP generates the approval object's
-name. Exported runtime status and approval attestations must be removed.
+`api_key`. ModelApproval declarations use model (kind Model), digest, optional
+trustRemoteCode and future expiresAt. Exported approvedBy/changeRequest/reason
+are accepted as historical metadata but never grant approval; AEP supplies new
+identity and evidence after review. AEP generates the approval object's
+name. Runtime status must be removed, as cozyai export already does.
 
 Reviewed head and merge result must match. Deleting a declaration never revokes
 production access. Existing keys cannot be overwritten by a new issuance change;
-use explicit revoke or rotation requests. InferenceEndpoint import is described below; other AI kinds remain unsupported. Flux already excludes the entire
+use explicit revoke or rotation requests. APIKey files support those requests
+with aep.aenix.io/operation set to apikey-revoke or credential-rotate and an
+aep.aenix.io/target-uid annotation; no key material enters the generated request. InferenceEndpoint import is described below; other AI kinds remain unsupported. Flux already excludes the entire
 `production/` directory, so it does not contend with `aep-change`.
 
 Model promotion installs one `EvaluationSchedule` per endpoint in production,

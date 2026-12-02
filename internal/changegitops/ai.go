@@ -47,11 +47,7 @@ func parseAI(file string, raw []byte) (Entry, error) {
 	}
 	target := a.Metadata.Name
 	if a.Kind == "ModelApproval" {
-		var s struct {
-			Model           struct{ Kind, Name string }
-			Digest          string
-			TrustRemoteCode bool `json:"trustRemoteCode"`
-		}
+		var s approvalDeclaration
 		if err := strictJSON(a.Spec, &s); err != nil {
 			return Entry{}, err
 		}
@@ -116,27 +112,43 @@ func planAI(org string, h Entry) (Planned, error) {
 		}
 
 	case "ModelApproval":
-		var s struct {
-			Model           struct{ Kind, Name string }
-			Digest          string
-			TrustRemoteCode bool `json:"trustRemoteCode"`
-		}
+		var s approvalDeclaration
 		if err := strictJSON(a.Spec, &s); err != nil {
 			return Planned{}, err
 		}
 		desired = map[string]any{"digest": s.Digest, "trustRemoteCode": s.TrustRemoteCode}
+		if s.ExpiresAt != "" {
+			desired["expiresAt"] = s.ExpiresAt
+		}
 	case "APIKey":
 		var s struct {
 			Owner         struct{ Kind, Name string }                    `json:"owner"`
 			Project       string                                         `json:"project"`
 			Component     string                                         `json:"component"`
 			AISystem      string                                         `json:"aisystem,omitempty"`
+			ExpiresAt     string                                         `json:"expiresAt,omitempty"`
 			AllowedModels []string                                       `json:"allowedModels"`
 			Budget        struct{ Amount, Period string }                `json:"budget"`
 			SecretTarget  struct{ Cluster, Namespace, Name, Key string } `json:"secretTarget"`
 		}
 		if err := strictJSON(a.Spec, &s); err != nil {
 			return Planned{}, err
+		}
+		operation := a.Metadata.Annotations["aep.aenix.io/operation"]
+		if operation == "apikey-revoke" || operation == "credential-rotate" {
+			uid := a.Metadata.Annotations["aep.aenix.io/target-uid"]
+			if uid == "" {
+				return Planned{}, fmt.Errorf("key lifecycle change requires target-uid annotation")
+			}
+			op = api.ChangeOperation(operation)
+			desired = map[string]any{"uid": uid}
+			break
+		}
+		if operation != "" && operation != "apikey-issue" {
+			return Planned{}, fmt.Errorf("unsupported APIKey operation")
+		}
+		if s.ExpiresAt != "" {
+			return Planned{}, fmt.Errorf("apikey-issue does not support an expiry constraint")
 		}
 		if s.Owner.Kind != "service" || s.Budget.Period != "month" || s.SecretTarget.Cluster != "workload" || s.SecretTarget.Key != "api_key" {
 			return Planned{}, fmt.Errorf("APIKey requires service owner, monthly budget and workload api_key target")
@@ -154,4 +166,16 @@ func planAI(org string, h Entry) (Planned, error) {
 		return Planned{}, err
 	}
 	return Planned{Key: h.Key(), File: h.File, Spec: api.ChangeRequestSpec{Organization: org, Operation: op, Model: api.ModelNormal, Target: h.Spec.Target, Desired: &ext.JSON{Raw: raw}}}, nil
+}
+
+// Previous export attestations are retained only for reviewed-file equality.
+// They never become ChangeRequest approvals or the new ModelApproval identity.
+type approvalDeclaration struct {
+	Model           struct{ Kind, Name string } `json:"model"`
+	Digest          string                      `json:"digest"`
+	TrustRemoteCode bool                        `json:"trustRemoteCode,omitempty"`
+	ApprovedBy      string                      `json:"approvedBy,omitempty"`
+	ChangeRequest   string                      `json:"changeRequest,omitempty"`
+	Reason          string                      `json:"reason,omitempty"`
+	ExpiresAt       string                      `json:"expiresAt,omitempty"`
 }

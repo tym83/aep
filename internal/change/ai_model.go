@@ -19,7 +19,7 @@ import (
 
 var aiDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
-func requireModelApprove(s api.ChangeRequestSpec, d map[string]any, _ time.Time) error {
+func requireModelApprove(s api.ChangeRequestSpec, d map[string]any, now time.Time) error {
 	if s.Model != api.ModelNormal {
 		return fmt.Errorf("model-approve requires normal human approval")
 	}
@@ -33,6 +33,12 @@ func requireModelApprove(s api.ChangeRequestSpec, d map[string]any, _ time.Time)
 	for k, v := range d {
 		switch k {
 		case "digest":
+		case "expiresAt":
+			value, ok := v.(string)
+			expiry, err := time.Parse(time.RFC3339, value)
+			if !ok || err != nil || !expiry.After(now) {
+				return fmt.Errorf("expiresAt must be a future RFC3339 timestamp")
+			}
 		case "trustRemoteCode":
 			if _, ok := v.(bool); !ok {
 				return fmt.Errorf("trustRemoteCode must be boolean")
@@ -123,6 +129,9 @@ func (h modelApproveHandler) Apply(ctx context.Context, _ *ocapi.Client, cr *api
 	trust, _ := d["trustRemoteCode"].(bool)
 	u := aiObject(cr, "ModelApproval", "aep-"+string(cr.UID))
 	u.Object["spec"] = map[string]any{"model": map[string]any{"kind": "Model", "name": cr.Spec.Target.Name}, "digest": d["digest"], "trustRemoteCode": trust, "approvedBy": approver, "changeRequest": cr.Namespace + "/" + cr.Name, "reason": cr.Spec.Justification}
+	if expiry, ok := d["expiresAt"]; ok {
+		u.Object["spec"].(map[string]any)["expiresAt"] = expiry
+	}
 	u.SetAnnotations(map[string]string{"ai.aenix.io/managed-by": "gitops", "aep.aenix.io/change-uid": string(cr.UID)})
 	old := u.DeepCopy()
 	err = h.client.Get(ctx, client.ObjectKeyFromObject(u), old)
