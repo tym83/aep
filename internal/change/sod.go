@@ -23,6 +23,9 @@ const (
 	RoleStandard        = "standard"
 	DecisionApprove     = "approve"
 	DecisionReject      = "reject"
+	// ApprovalSourceVCS marks an approval of the merge request or pull
+	// request a VCS-sourced change came from.
+	ApprovalSourceVCS = "vcs"
 )
 
 func GroupApprover(org string) string   { return "aep-" + org + "-approver" }
@@ -187,6 +190,11 @@ func EvaluateApprovals(spec api.ChangeRequestSpec, approvals []api.ChangeApprova
 			continue
 		}
 		if a.User == spec.Requester || IsServiceAccount(a.User) {
+			continue
+		}
+		// A merge request review counts only for the change that merge
+		// request requested; admission keeps everyone else from writing it.
+		if a.Source == ApprovalSourceVCS && !IsVCSSourced(spec) {
 			continue
 		}
 		role, ok := EligibleRole(spec, a.Groups)

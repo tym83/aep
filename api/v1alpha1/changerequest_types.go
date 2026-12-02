@@ -112,6 +112,27 @@ type ChangeRequestSpec struct {
 	RequesterGroups []string `json:"requesterGroups,omitempty"`
 	// ExternalRef is the ITSM identifier mirroring this change.
 	ExternalRef string `json:"externalRef,omitempty"`
+	// Source records where the change originated when it was not requested
+	// through the HTTP API. A VCS source is a merged merge request (GitLab)
+	// or pull request (GitHub) of the organization repository; admission
+	// lets only the change service's GitOps source write it.
+	Source *ChangeSource `json:"source,omitempty"`
+}
+
+// ChangeSource is the origin of a ChangeRequest outside the HTTP API.
+type ChangeSource struct {
+	// +kubebuilder:validation:Enum=VCS
+	Kind string `json:"kind"`
+	// +kubebuilder:validation:Enum=gitlab;github
+	Provider string `json:"provider"`
+	// URL is the web URL of the merge request or pull request.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=2048
+	// +kubebuilder:validation:Pattern=`^https://`
+	URL string `json:"url"`
+	// Commit is the merge commit SHA on the protected branch.
+	// +kubebuilder:validation:Pattern=`^([0-9a-f]{40}|[0-9a-f]{64})$`
+	Commit string `json:"commit"`
 }
 
 // ChangeApproval is one human (or system, for standard changes) decision.
@@ -125,7 +146,9 @@ type ChangeApproval struct {
 	Role     string      `json:"role"`
 	Decision string      `json:"decision"`
 	Time     metav1.Time `json:"time"`
-	// +kubebuilder:validation:Enum=portal;itsm;system
+	// Source of the decision. vcs is an approval of the merge request a
+	// VCS-sourced change came from, recorded by the GitOps source.
+	// +kubebuilder:validation:Enum=portal;itsm;system;vcs
 	Source string `json:"source"`
 	// Evidence links the decision to an external record, e.g. a ServiceNow
 	// approval sys_id.
