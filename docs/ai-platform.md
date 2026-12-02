@@ -293,3 +293,19 @@ preconditions and waits for finalizers. New consumers or drift require another
 approval. Dependent models and LoRA adapters must be migrated separately before
 requesting retirement; their presence blocks this operation. No automatic model
 recreation or restoration of retired revisions is offered.
+
+New key issuance (bridge and `apikey-issue`) requires `AIReady=True` for the
+Organization's current generation. A stale or pending policy cannot authorize
+new keys. Since the available cozyai branches do not yet consume the gateway
+organization settings, the integration currently keeps this gate closed. Existing
+keys are not implicitly revoked by a pending organization policy.
+
+Bootstrap readiness additionally checks `ai.aenix.io/bootstrap-observed-config`
+against SHA-256 of the exact enrollment `config.json`, a NUL byte, and the exact
+`cozyai-bootstrap-defaults` `defaults.json` (empty when absent). A Ready annotation
+from an older budget or defaults revision is insufficient.
+
+The remaining unimplemented lifecycle operations are `guardrail-change` and
+`content-log-access`: the available cozyai API has no corresponding policy/grant
+resource and runtime consumer. Creating an inert object would not enforce either
+control. The public organization API adapter is also absent from these branches.

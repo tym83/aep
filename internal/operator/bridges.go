@@ -86,7 +86,7 @@ func (s *session) bridges(ctx context.Context) error {
 			return e
 		}
 		p := policy.Default()
-		if s.o.Spec.AI != nil {
+		if policy.OrganizationAIReady(s.o) {
 			if ai, ok := s.o.Spec.AI.Tiers[tier]; ok && s.r.Options.AIGatewayURL != "" {
 				p.AI = &policy.AIConfig{GatewayURL: s.r.Options.AIGatewayURL, AllowedModels: ai.Models.Allowed, TokensMonthly: ai.TokensMonthly}
 				if err := p.AI.Validate(); err != nil {

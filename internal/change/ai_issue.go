@@ -83,8 +83,8 @@ func (h aiKeyIssueHandler) policy(ctx context.Context, cr *api.ChangeRequest) (*
 	if err := h.client.Get(ctx, client.ObjectKey{Name: cr.Spec.Organization}, o); err != nil {
 		return nil, api.AITierSpec{}, err
 	}
-	if o.Spec.AI == nil {
-		return nil, api.AITierSpec{}, fmt.Errorf("organization AI is disabled")
+	if !policy.OrganizationAIReady(o) {
+		return nil, api.AITierSpec{}, fmt.Errorf("organization AI policy is not ready at the current generation")
 	}
 	tier, ok := o.Spec.AI.Tiers[cr.Spec.Target.Environment]
 	if !ok {

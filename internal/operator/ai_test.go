@@ -2,8 +2,10 @@ package operator
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -195,5 +197,31 @@ func TestRetainedAIKeyBlocksOrganizationDeletion(t *testing.T) {
 	}
 	if err := s.retainedAIDataServices(ctx, "prod"); err == nil {
 		t.Fatal("retained bucket allowed deletion")
+	}
+}
+
+func TestAIBootstrapReadinessBindsDefaultsAndEnrollment(t *testing.T) {
+	ctx := context.Background()
+	s := aiSession(t)
+	defaults := obj("v1", "ConfigMap", s.aiBootstrapNamespace(), "cozyai-bootstrap-defaults", nil)
+	defaults.Object["data"] = M{"defaults.json": "defaults-v1"}
+	if _, err := s.r.Management.resource("v1", "configmaps", defaults.GetNamespace()).Create(ctx, defaults, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	enrollment := obj("v1", "ConfigMap", s.aiBootstrapNamespace(), "tenant-acme-prod", nil)
+	hash := sha256.Sum256([]byte("enrollment-v1\x00defaults-v1"))
+	enrollment.SetAnnotations(map[string]string{"ai.aenix.io/bootstrap-state": "Ready", "ai.aenix.io/bootstrap-observed-config": fmt.Sprintf("%x", hash)})
+	if ready, err := s.aiBootstrapReady(ctx, enrollment, "enrollment-v1"); err != nil || !ready {
+		t.Fatalf("ready=%v %v", ready, err)
+	}
+	if ready, err := s.aiBootstrapReady(ctx, enrollment, "enrollment-v2"); err != nil || ready {
+		t.Fatalf("stale enrollment ready=%v %v", ready, err)
+	}
+	defaults.Object["data"] = M{"defaults.json": "defaults-v2"}
+	if _, err := s.r.Management.resource("v1", "configmaps", defaults.GetNamespace()).Update(ctx, defaults, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if ready, err := s.aiBootstrapReady(ctx, enrollment, "enrollment-v1"); err != nil || ready {
+		t.Fatalf("stale defaults ready=%v %v", ready, err)
 	}
 }

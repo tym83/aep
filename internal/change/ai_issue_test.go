@@ -25,6 +25,7 @@ func TestAIKeyIssue(t *testing.T) {
 	scheme := runtime.NewScheme()
 	_ = api.AddToScheme(scheme)
 	org := &api.Organization{ObjectMeta: metav1.ObjectMeta{Name: "acme", UID: "org-uid"}, Spec: api.OrganizationSpec{AI: &api.AISpec{Tiers: map[string]api.AITierSpec{"prod": {TokensMonthly: "10", Models: api.AIModels{Allowed: []string{"approved"}}}}}}}
+	org.Status.Conditions = []metav1.Condition{{Type: "AIReady", Status: metav1.ConditionTrue, ObservedGeneration: org.Generation}}
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(org).Build()
 	h := aiKeyIssueHandler{c}
 	var err error

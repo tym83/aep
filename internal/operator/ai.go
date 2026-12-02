@@ -2,8 +2,11 @@ package operator
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"maps"
 	"slices"
 	"time"
@@ -61,7 +64,11 @@ func (s *session) ai(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if observed.GetAnnotations()["ai.aenix.io/bootstrap-state"] != "Ready" {
+		ready, err := s.aiBootstrapReady(ctx, observed, string(config))
+		if err != nil {
+			return err
+		}
+		if !ready {
 			bootstrapPending = append(bootstrapPending, tier)
 		}
 
@@ -123,4 +130,17 @@ func (s *session) cleanupAI(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func (s *session) aiBootstrapReady(ctx context.Context, enrollment *unstructured.Unstructured, config string) (bool, error) {
+	defaults, err := s.r.Management.get(ctx, "v1", "configmaps", s.aiBootstrapNamespace(), "cozyai-bootstrap-defaults")
+	if err != nil && !apierrors.IsNotFound(err) {
+		return false, err
+	}
+	raw := ""
+	if err == nil {
+		raw, _, _ = unstructured.NestedString(defaults.Object, "data", "defaults.json")
+	}
+	digest := sha256.Sum256([]byte(config + "\x00" + raw))
+	return enrollment.GetAnnotations()["ai.aenix.io/bootstrap-state"] == "Ready" && enrollment.GetAnnotations()["ai.aenix.io/bootstrap-observed-config"] == fmt.Sprintf("%x", digest), nil
 }
