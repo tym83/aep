@@ -30,7 +30,24 @@ subjects:
   - kind: ServiceAccount
     name: {{ .Release.Name }}-controller
     namespace: {{ .Release.Namespace }}
-{{- range $org := required "organizations must contain at least one organization name" .Values.organizations }}
+{{- /*
+Organization rights. The AEP operator binds these ClusterRoles with a
+RoleBinding in tenant-<org> for every Organization and adds a Role for the
+organization's credential Secret, whose name differs per organization. The
+operator flags --change-release and --change-service-account-namespace (chart
+componentAccess.change) must name this release.
+*/}}
+{{- range $component := list "api" "controller" }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $prefix }}-org-{{ $component }}
+rules:
+  {{- include "aep-change.orgRules" $component | trim | nindent 2 }}
+{{- end }}
+{{- /* Deprecated: static per-organization RBAC, removed in the next release. */}}
+{{- range $org := .Values.organizations | default list }}
 {{- $namespace := replace "{org}" $org $root.Values.orgNamespaceTemplate }}
 {{- range $component := list "api" "controller" }}
 ---
@@ -40,21 +57,8 @@ metadata:
   name: {{ $prefix }}-{{ $org }}-{{ $component }}
   namespace: {{ $namespace | quote }}
 rules:
-  {{- if eq $component "api" }}
-  - apiGroups: [aep.aenix.io]
-    resources: [changerequests]
-    verbs: [get, list, create, delete]
-  {{- end }}
-  - apiGroups: [aep.aenix.io]
-    resources: [changerequests/status]
-    verbs: [get, update, patch]
+  {{- include "aep-change.orgRules" $component | trim | nindent 2 }}
   {{- if eq $component "controller" }}
-  - apiGroups: [aep.aenix.io]
-    resources: [externalclusters]
-    verbs: [get, list, create, delete]
-  - apiGroups: [coordination.k8s.io]
-    resources: [leases]
-    verbs: [get, create, update, delete]
   - apiGroups: [""]
     resources: [secrets]
     resourceNames: [{{ replace "{org}" $org $root.Values.openchoreo.secretNameTemplate | quote }}]

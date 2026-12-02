@@ -78,6 +78,11 @@ func parseFlags(fs *flag.FlagSet, args []string) (*operator.Reconciler, *setting
 	fs.StringVar(&o.KeycloakCredentialsSecret, "keycloak-credentials-secret", "", "namespace/name with username and password")
 	fs.StringVar(&o.KeycloakIdPAlias, "keycloak-idp-alias", "", "Realm identity provider whose external groups spec.access maps into AEP groups; empty maps nothing")
 	fs.StringVar(&o.KeycloakIdPGroupsClaim, "keycloak-idp-groups-claim", "groups", "Identity provider claim or SAML attribute carrying external group names")
+	fs.StringVar(&o.ChangeRelease, "change-release", "aep-change", "aep-change Helm release whose ServiceAccounts receive access to organization namespaces; empty grants none")
+	fs.StringVar(&o.ChangeNamespace, "change-service-account-namespace", "aep-system", "Namespace of the aep-change release and its ServiceAccounts")
+	fs.StringVar(&o.ChangeSecretNameTemplate, "change-secret-name-template", "aep-change-{org}", "OpenChoreo credential Secret the change controller reads in tenant-<org>; {org} is the organization name")
+	fs.StringVar(&o.MCPRelease, "mcp-release", "cozystack-mcp", "aep-mcp Helm release whose ServiceAccount reads tier namespaces; empty grants none")
+	fs.StringVar(&o.MCPNamespace, "mcp-service-account-namespace", "aep-system", "Namespace of the aep-mcp release and its ServiceAccount")
 	fs.BoolVar(&o.RestoreVerification, "restore-verification", false, "Enable monthly same-namespace prod restore checks")
 	cli.logOpts.BindFlags(fs)
 	if e := fs.Parse(args); e != nil {
@@ -100,6 +105,12 @@ func parseFlags(fs *flag.FlagSet, args []string) (*operator.Reconciler, *setting
 	}
 	if o.KeycloakIdPAlias != "" && (!o.KeycloakEnabled || o.KeycloakIdPGroupsClaim == "") {
 		return nil, nil, fmt.Errorf("keycloak-idp-alias requires keycloak-enabled and keycloak-idp-groups-claim")
+	}
+	if o.ChangeRelease != "" && (o.ChangeNamespace == "" || !strings.Contains(o.ChangeSecretNameTemplate, "{org}")) {
+		return nil, nil, fmt.Errorf("change-release requires change-service-account-namespace and a change-secret-name-template containing {org}")
+	}
+	if o.MCPRelease != "" && o.MCPNamespace == "" {
+		return nil, nil, fmt.Errorf("mcp-release requires mcp-service-account-namespace")
 	}
 	return r, cli, nil
 }

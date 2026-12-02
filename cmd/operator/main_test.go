@@ -55,3 +55,30 @@ func TestParseFlagsDefaults(t *testing.T) {
 		t.Fatalf("legacy defaults changed: %+v", o)
 	}
 }
+
+func TestParseFlagsComponentAccess(t *testing.T) {
+	fs := flag.NewFlagSet("operator", flag.ContinueOnError)
+	r, _, err := parseFlags(fs, []string{"--aepcp-kubeconfig-secret=a/b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := r.Options
+	if o.ChangeRelease != "aep-change" || o.ChangeNamespace != "aep-system" || o.ChangeSecretNameTemplate != "aep-change-{org}" || o.MCPRelease != "cozystack-mcp" || o.MCPNamespace != "aep-system" {
+		t.Fatalf("component access defaults: %+v", o)
+	}
+	for _, args := range [][]string{
+		{"--change-secret-name-template=fixed"},
+		{"--change-service-account-namespace="},
+		{"--mcp-service-account-namespace="},
+	} {
+		fs := flag.NewFlagSet("operator", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		if _, _, err := parseFlags(fs, append([]string{"--aepcp-kubeconfig-secret=a/b"}, args...)); err == nil {
+			t.Fatalf("%v accepted", args)
+		}
+	}
+	fs = flag.NewFlagSet("operator", flag.ContinueOnError)
+	if _, _, err := parseFlags(fs, []string{"--aepcp-kubeconfig-secret=a/b", "--change-release=", "--change-secret-name-template=", "--mcp-release="}); err != nil {
+		t.Fatal(err)
+	}
+}

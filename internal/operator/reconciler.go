@@ -39,6 +39,16 @@ type Options struct {
 	// DefaultControlPlane names the ControlPlane serving Organizations
 	// without controlPlaneRef when no legacy aep-cp kubeconfig is configured.
 	DefaultControlPlane string
+	// ChangeRelease is the aep-change Helm release whose ServiceAccounts
+	// <release>-api and <release>-controller in ChangeNamespace receive
+	// access to every organization namespace; empty grants none.
+	ChangeRelease, ChangeNamespace string
+	// ChangeSecretNameTemplate names the organization's OpenChoreo credential
+	// Secret read by the change controller; {org} is the organization name.
+	ChangeSecretNameTemplate string
+	// MCPRelease is the aep-mcp Helm release whose ServiceAccount <release> in
+	// MCPNamespace reads every tier namespace; empty grants none.
+	MCPRelease, MCPNamespace string
 }
 type Reconciler struct {
 	client.Client
@@ -67,7 +77,7 @@ type session struct {
 	resolved *controlPlaneTarget
 }
 
-var conditionTypes = []string{"TenantsReady", "ClustersReady", "NetworkPathsReady", "DataPlanesConnected", "PoliciesReady", "OpenChoreoNamespaceReady", "BridgesReady", "AccessReady", "SecretStoreReady", "VCSReady", "ArgoCDReady"}
+var conditionTypes = []string{"TenantsReady", ComponentAccessCondition, "ClustersReady", "NetworkPathsReady", "DataPlanesConnected", "PoliciesReady", "OpenChoreoNamespaceReady", "BridgesReady", "AccessReady", "SecretStoreReady", "VCSReady", "ArgoCDReady"}
 
 func retryLimiter() workqueue.TypedRateLimiter[ctrl.Request] {
 	return workqueue.NewTypedItemExponentialFailureRateLimiter[ctrl.Request](5*time.Millisecond, 2*time.Minute)
@@ -138,6 +148,8 @@ func (r *Reconciler) reject(ctx context.Context, o *api.Organization, message st
 func (s *session) steps() []reconcileStep {
 	return []reconcileStep{
 		{name: "TenantsReady", run: s.tenants},
+		// Component service accounts need only the tenant namespaces.
+		{name: ComponentAccessCondition, run: s.componentAccess},
 		// Root etcd must be reachable before a control plane can become Ready.
 		{name: "NetworkPathsReady", run: s.workaround, partial: true},
 		// Tier clusters receive the gateway host of a managed control plane,
@@ -237,6 +249,10 @@ func organizationStepPolicy(o *api.Organization, steps []reconcileStep) []reconc
 				}
 				return "Argo CD disabled"
 			}
+		case ComponentAccessCondition:
+			// A missing grant breaks a component for this organization only;
+			// the Organization stays Pending until it is fixed.
+			out[i].nonBlocking, out[i].holdsReady = true, true
 		case "SecretStoreReady":
 			out[i].nonBlocking, out[i].holds, out[i].reason = true, secretStoreHolds, secretStoreReason
 		case "PoliciesReady":

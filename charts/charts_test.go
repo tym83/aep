@@ -325,7 +325,7 @@ func TestMCPRBAC(t *testing.T) {
 		"kafkas": "apps.cozystack.io", "rabbitmqs": "apps.cozystack.io", "mysqls": "apps.cozystack.io", "clickhouses": "apps.cozystack.io",
 		"helmreleases": "helm.toolkit.fluxcd.io", "clusters": "postgresql.cnpg.io", "tenantcontrolplanes": "kamaji.clastix.io", "virtualmachineinstances": "kubevirt.io", "backups": "backups.cozystack.io",
 	}
-	roles, bindings, clusterRoles, clusterBindings := 0, 0, 0, 0
+	roles, bindings, clusterRoles, clusterBindings, tenantClusterRoles := 0, 0, 0, 0, 0
 	for _, doc := range mcpDocuments(t, out) {
 		kind := doc["kind"]
 		meta := doc["metadata"].(map[string]any)
@@ -357,7 +357,10 @@ func TestMCPRBAC(t *testing.T) {
 			continue
 		}
 		want := allowed
-		if kind == "ClusterRole" {
+		if kind == "ClusterRole" && strings.HasSuffix(name, "-tenant") {
+			// Bound by the operator in every tier namespace.
+			tenantClusterRoles++
+		} else if kind == "ClusterRole" {
 			clusterRoles++
 			want = map[string]string{"organizations": "aep.aenix.io"}
 			if router {
@@ -397,8 +400,8 @@ func TestMCPRBAC(t *testing.T) {
 			t.Fatalf("missing grants: %v", seen)
 		}
 	}
-	if roles != 2 || bindings != 2 || clusterRoles != 2 || clusterBindings != 2 {
-		t.Fatal(roles, bindings, clusterRoles, clusterBindings)
+	if roles != 2 || bindings != 2 || clusterRoles != 2 || clusterBindings != 2 || tenantClusterRoles != 1 {
+		t.Fatal(roles, bindings, clusterRoles, clusterBindings, tenantClusterRoles)
 	}
 	for resource := range allowed {
 		if allowed[resource] == "" {
@@ -409,7 +412,7 @@ func TestMCPRBAC(t *testing.T) {
 			t.Fatal(out, err)
 		}
 		for _, doc := range mcpDocuments(t, out) {
-			if doc["kind"] != "Role" {
+			if name := doc["metadata"].(map[string]any)["name"].(string); doc["kind"] != "Role" && (doc["kind"] != "ClusterRole" || !strings.HasSuffix(name, "-tenant")) {
 				continue
 			}
 			for _, raw := range doc["rules"].([]any) {

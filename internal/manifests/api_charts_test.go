@@ -26,7 +26,7 @@ func renderAPIChart(t *testing.T, chart, fixture string, extra ...string) []map[
 // Check the security boundary, including nondefault namespace/Secret templates.
 func TestChangeChartRBAC(t *testing.T) {
 	docs := renderAPIChart(t, "aep-change", "change.yaml", "-f", "../../charts/ci/change-tls.yaml")
-	roles, clusterRoles, crds := 0, 0, 0
+	roles, clusterRoles, orgClusterRoles, crds := 0, 0, 0, 0
 	for _, doc := range docs {
 		switch doc["kind"] {
 		case "CustomResourceDefinition":
@@ -39,7 +39,16 @@ func TestChangeChartRBAC(t *testing.T) {
 			if err := runtime.DefaultUnstructuredConverter.FromUnstructured(doc, &role); err != nil {
 				t.Fatal(err)
 			}
-			if doc["kind"] == "ClusterRole" {
+			if doc["kind"] == "ClusterRole" && (role.Name == "management-test-org-api" || role.Name == "management-test-org-controller") {
+				// Bound by the operator in organization namespaces; the
+				// per-organization credential Secret is a separate Role.
+				orgClusterRoles++
+				for _, rule := range role.Rules {
+					if slices.Contains(rule.Resources, "secrets") || (role.Name == "management-test-org-api" && !slices.Equal(rule.APIGroups, []string{"aep.aenix.io"})) {
+						t.Fatalf("%s grants more than organization ChangeRequest rights: %v", role.Name, rule)
+					}
+				}
+			} else if doc["kind"] == "ClusterRole" {
 				clusterRoles++
 				if len(role.Rules) != 1 || !slices.Equal(role.Rules[0].APIGroups, []string{"aep.aenix.io"}) ||
 					!slices.Equal(role.Rules[0].Resources, []string{"changerequests", "organizations"}) ||
@@ -72,8 +81,8 @@ func TestChangeChartRBAC(t *testing.T) {
 			}
 		}
 	}
-	if roles != 5 || clusterRoles != 1 || crds != 1 {
-		t.Fatalf("incomplete RBAC/CRD: roles=%d clusterRoles=%d crds=%d", roles, clusterRoles, crds)
+	if roles != 5 || clusterRoles != 1 || orgClusterRoles != 2 || crds != 1 {
+		t.Fatalf("incomplete RBAC/CRD: roles=%d clusterRoles=%d orgClusterRoles=%d crds=%d", roles, clusterRoles, orgClusterRoles, crds)
 	}
 }
 

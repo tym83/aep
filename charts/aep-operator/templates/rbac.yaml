@@ -89,6 +89,23 @@ rules:
     resources: [roles]
     resourceNames: ["cozy:tenant:dashboard"]
     verbs: [bind]
+  {{- $ca := include "aep.componentAccess" . | fromJson }}
+  {{- $bindable := list }}
+  {{- with $ca.changeRelease }}
+  {{- $bindable = append $bindable (printf "%s-%s-org-api" $ca.changeNamespace .) }}
+  {{- $bindable = append $bindable (printf "%s-%s-org-controller" $ca.changeNamespace .) }}
+  {{- end }}
+  {{- with $ca.mcpRelease }}
+  {{- $bindable = append $bindable (printf "%s-%s-tenant" $ca.mcpNamespace .) }}
+  {{- end }}
+  {{- if $bindable }}
+  # Component ServiceAccounts (change service, MCP) receive the ClusterRoles
+  # their charts ship through RoleBindings in organization namespaces.
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    resourceNames: {{ toJson $bindable }}
+    verbs: [bind]
+  {{- end }}
   - apiGroups: [""]
     resources: [secrets, configmaps, serviceaccounts]
     verbs: [get, list, create, update, patch, delete]

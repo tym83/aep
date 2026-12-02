@@ -179,6 +179,10 @@ func (s *session) delete(ctx context.Context) error {
 			return e
 		}
 	}
+	// The change service credential Role of the parent tenant.
+	if e = s.deleteOwned(ctx, s.r.Management, "rbac.authorization.k8s.io/v1", "roles", TenantNamespace(s.o.Name, "")); e != nil {
+		return e
+	}
 	if e = s.deleteOwned(ctx, s.r.Management, appsAPI, "tenants", TenantNamespace(s.o.Name, "")); e != nil {
 		return e
 	}

@@ -16,6 +16,12 @@ maxBytes: 65536
 requestsPerMinute: 60
 metricsQueryUrlTemplate: ""
 redactPatterns: []
+# Deprecated for RBAC; removed in the next release. The AEP operator binds
+# ClusterRole aep-system-<release>-tenant in every tier namespace of every
+# Organization (operator values componentAccess.mcp). Entries here still render
+# the old static Roles, which do not conflict with the operator's bindings, and
+# still open the NetworkPolicy to the aep-<org> agent namespaces, which the
+# operator does not manage yet.
 # Example: [{name: acme, tiers: [nonprod, prod]}]
 organizations: []
 rbac:

@@ -26,6 +26,17 @@ subjects:
   - kind: ServiceAccount
     name: {{ .Release.Name }}
     namespace: aep-system
+---
+# Tier namespace reads. The AEP operator binds this ClusterRole with a
+# RoleBinding in every tenant-<org>-<tier> namespace of every Organization;
+# operator values componentAccess.mcp must name this release.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: aep-system-{{ .Release.Name }}-tenant
+rules:
+  {{- include "aep-mcp.tenantRules" . | trim | nindent 2 }}
+{{- /* Deprecated: static per-organization RBAC, removed in the next release. */}}
 {{- $seen := dict }}
 {{- range .Values.organizations }}
 {{- $org := .name }}
@@ -44,20 +55,7 @@ metadata:
   name: aep-system-{{ $.Release.Name }}
   namespace: tenant-{{ $org }}-{{ . }}
 rules:
-  - apiGroups: [""]
-    resources: [events, resourcequotas, persistentvolumeclaims]
-    verbs: [get, list]
-  {{- range $group, $resources := dict "apps.cozystack.io" (list "postgreses" "redises" "kuberneteses" "kubernetesnodeses" "kafkas" "rabbitmqs" "mysqls" "clickhouses") "helm.toolkit.fluxcd.io" (list "helmreleases") "postgresql.cnpg.io" (list "clusters") "kamaji.clastix.io" (list "tenantcontrolplanes") "kubevirt.io" (list "virtualmachineinstances") "backups.cozystack.io" (list "backups") }}
-  {{- $enabled := list }}
-  {{- range $resources }}
-  {{- if index $.Values.rbac.kinds . }}{{ $enabled = append $enabled . }}{{ end }}
-  {{- end }}
-  {{- if $enabled }}
-  - apiGroups: [{{ $group | quote }}]
-    resources: {{ toJson $enabled }}
-    verbs: [get, list]
-  {{- end }}
-  {{- end }}
+  {{- include "aep-mcp.tenantRules" $ | trim | nindent 2 }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

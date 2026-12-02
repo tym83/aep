@@ -34,6 +34,25 @@ keycloak:
   # Claim (OIDC) or attribute (SAML) of that provider carrying group names.
   idpGroupsClaim: groups
 
+# Per-organization access of AEP components, derived from Organization
+# objects: the operator binds the ClusterRoles these charts ship in every
+# organization's namespaces and removes the bindings with the Organization.
+# Set a release to the name the component chart is installed under; an empty
+# release grants nothing and removes existing grants.
+componentAccess:
+  change:
+    # aep-change release: ServiceAccounts <release>-api and <release>-controller,
+    # ClusterRoles <namespace>-<release>-org-api|controller.
+    release: aep-change
+    serviceAccountNamespace: aep-system
+    # Must match the aep-change chart's openchoreo.secretNameTemplate.
+    secretNameTemplate: aep-change-{org}
+  mcp:
+    # aep-mcp release: ServiceAccount <release>, ClusterRole
+    # <namespace>-<release>-tenant, bound in tenant-<org>-<tier>.
+    release: cozystack-mcp
+    serviceAccountNamespace: aep-system
+
 policyBundleRepository: oci://ghcr.io/tym83/aep/policies
 kyvernoChartURL: oci://ghcr.io/kyverno/charts/kyverno
 restoreVerification: false
