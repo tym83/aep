@@ -1,6 +1,10 @@
 {{- $root := . }}
 {{- $prefix := printf "%s-%s" .Release.Namespace .Release.Name }}
-{{- range $component := list "api" "controller" }}
+{{- $components := list "api" "controller" }}
+{{- if .Values.gitops.enabled }}
+{{- $components = append $components "gitops" }}
+{{- end }}
+{{- range $component := $components }}
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -37,7 +41,7 @@ organization's credential Secret, whose name differs per organization. The
 operator flags --change-release and --change-service-account-namespace (chart
 componentAccess.change) must name this release.
 */}}
-{{- range $component := list "api" "controller" }}
+{{- range $component := $components }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -79,6 +83,32 @@ subjects:
     name: {{ $root.Release.Name }}-{{ $component }}
     namespace: {{ $root.Release.Namespace }}
 {{- end }}
+{{- end }}
+{{- if .Values.gitops.enabled }}
+---
+# The GitOps source reads which Organizations have an organization
+# repository; everything else it reads lives in tenant-<org>.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $prefix }}-gitops
+rules:
+  - apiGroups: [aep.aenix.io]
+    resources: [organizations]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $prefix }}-gitops
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $prefix }}-gitops
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Release.Name }}-gitops
+    namespace: {{ .Release.Namespace }}
 {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1

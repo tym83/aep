@@ -26,6 +26,17 @@ spec:
     - host: {{ $host | quote }}
       http:
         paths:
+          {{- if .Values.gitops.enabled }}
+          # VCS webhooks of the GitOps source; each request is authenticated
+          # with the organization's webhook secret.
+          - path: /v1/vcs-events/
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ .Release.Name }}-gitops
+                port:
+                  number: 8090
+          {{- end }}
           - path: /
             pathType: Prefix
             backend:

@@ -17,6 +17,28 @@ controller:
   maxAttempts: 8
   # Existing ConfigMap in the release namespace, key policy.yaml.
   policyConfigMap: ""
+# GitOps source: merged merge requests of organization repositories that
+# change production/ become ChangeRequests (docs/gitops.md#production). It
+# runs from the API image with its own ServiceAccount <release>-gitops; set
+# the operator's componentAccess.change.gitops so it gets organization access.
+gitops:
+  enabled: false
+  # username: VCS username equals the Keycloak username. email: the VCS
+  # account's public email (verified by the provider) equals a verified
+  # Keycloak email. Unmapped and ambiguous users never count.
+  identityMapping: username
+  # Scan interval that catches missed webhooks.
+  resync: 5m
+  # Older merges are ignored; empty uses controller.approvalTTL.
+  lookback: ""
+  keycloak:
+    url: ""
+    realm: ""
+    # Confidential client with service account roles view-users and
+    # query-groups of realm-management.
+    clientId: aep-change-gitops
+    # Existing Secret in the release namespace with key client-secret.
+    clientSecret: ""
 oidc:
   issuer: ""
   jwksUrl: ""

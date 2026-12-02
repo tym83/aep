@@ -86,7 +86,8 @@ func policyDecision(t *testing.T, policy map[string]any, user, op string, obj, o
 		return out.Value()
 	}
 	spec := policy["spec"].(map[string]any)
-	for _, c := range spec["matchConditions"].([]any) {
+	conditions, _ := spec["matchConditions"].([]any)
+	for _, c := range conditions {
 		if eval(c.(map[string]any)["expression"].(string)) != true {
 			return false, true
 		}
