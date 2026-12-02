@@ -323,3 +323,7 @@ controllers and nonprod Flux identities required by that installation. Do not
 exempt ordinary user groups or API service identities. The webhook validates the
 stored object's GitOps marker; public APIs must still enforce read-only behavior
 when their own service identity is trusted.
+
+AEP serializes AI changes per organization tier, with lease ownership bound to
+both the controller instance and ChangeRequest. This covers retirement's model
+and endpoint mutations together; separate tiers can progress independently.
