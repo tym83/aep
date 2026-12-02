@@ -1,8 +1,8 @@
 # AI platform integration
 
 The enterprise AI integration is under development. The organization API,
-AI audit receiver, read-only MCP tools and portal views are implemented. AI
-provisioning, bridge claims, governed lifecycle changes and cost ingestion are
+AI audit receiver, read-only MCP tools, meter adapter and portal views are implemented. AI
+provisioning, bridge claims and governed lifecycle changes are
 not yet connected; setting `spec.ai` alone does not provision capacity.
 
 ## Organization policy
@@ -79,3 +79,29 @@ upstreams return 503. Other AI routes and all mutations are denied.
 
 The organization API adapter in cozyai is a required integration dependency;
 these pages have not yet been validated against a running cozyai installation.
+
+
+## Cost collector
+
+Set `charts/aep-cost-ledger` value `aiMeterURL` (binary flag `--ai-meter-url`)
+and supply `AI_METER_TOKEN` in its existing credentials Secret. The token needs
+the cozyai billing role. Only tiers declared in `spec.ai.tiers` are collected.
+The adapter calls `/v1/usage/report?format=aep&tenant=...&from=...&to=...` and
+adds only rows tagged `ai.aenix.io/product: tokens`, as category `AI`.
+
+For app-cluster VM GPUs, the collector resolves device resource names through
+the GPUClass catalog, groups existing capacity cost by tier and class, and calls
+`/v1/usage/allocation` with the amount and provisioned GPU-seconds. The response
+replaces that GPU component of the VM charge; it is never added on top of it.
+CPU/RAM continue through OpenCost. Idle allocations remain `Unallocated` and
+AI-system/endpoint tags are retained. Unknown GPU classes stay in the existing
+VM accounting path. The workload cluster identifier is
+`tenant-<org>-<tier>/kubernetes-apps-admin-kubeconfig`.
+
+A response must conserve the supplied capacity cost and match organization,
+tier, resource and RateCard. Invalid responses or unavailable feeds abort the
+hour for retry. A currency mismatch emits a warning: foreign token rows are
+excluded, while GPU capacity remains unallocated in the AEP currency. No
+currency conversion is performed. The adapter has unit and HTTP contract tests;
+the new cozyai allocation feed still needs a pinned integration release and a
+live end-to-end test.
