@@ -20,6 +20,11 @@ import (
 // maxLogBytes bounds a proxied log response.
 const maxLogBytes = 4 << 20
 
+// defaultLogWindow is the sinceSeconds sent when the caller gives none.
+// Without it OpenChoreo returns the whole pod log, which grows with the pod's
+// age until reading it outlasts the client timeout or exceeds maxLogBytes.
+const defaultLogWindow = "3600"
+
 // WithOpenChoreo enables environment-scoped log access through the OpenChoreo API.
 //
 // OpenChoreo authorizes its pod log route with releasebinding:view and no
@@ -122,9 +127,10 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request, org *api.Organizat
 	if container != "" {
 		q.Set("container", container)
 	}
-	if since != "" {
-		q.Set("sinceSeconds", since)
+	if since == "" {
+		since = defaultLogWindow
 	}
+	q.Set("sinceSeconds", since)
 	code, raw, err = s.choreo(r.Context(), token, "GET", base+"/k8sresources/logs?"+q.Encode(), nil)
 	if err != nil {
 		fail(w, 502, "OpenChoreo is unavailable")

@@ -72,6 +72,12 @@ func TestLogsAreScopedToTheEnvironment(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "line for p-live") {
 		t.Fatalf("dev logs: %d %s", w.Code, w.Body)
 	}
+	if !hasRequest(*seen, "heartbeat-dev/k8sresources/logs?podName=p-live&sinceSeconds=3600") {
+		t.Fatalf("logs without sinceSeconds must default to the last hour: %v", *seen)
+	}
+	if w := call(s, path+"dev/logs?sinceSeconds=60", member); w.Code != 200 || !hasRequest(*seen, "sinceSeconds=60") {
+		t.Fatalf("explicit sinceSeconds must pass through: %d %v", w.Code, *seen)
+	}
 	if w := call(s, path+"prod/logs?podName=p-1", member); w.Code != 403 {
 		t.Fatalf("prod logs without logs:view: %d %s", w.Code, w.Body)
 	}
@@ -147,4 +153,13 @@ func TestLogsUseTheConfiguredHost(t *testing.T) {
 	if len(hosts) != 1 || !hosts["api.example.org"] {
 		t.Fatalf("hosts %v", hosts)
 	}
+}
+
+func hasRequest(seen []string, part string) bool {
+	for _, request := range seen {
+		if strings.Contains(request, part) {
+			return true
+		}
+	}
+	return false
 }

@@ -171,7 +171,8 @@ the operator namespace. The `charts/aep-read-api` chart configures this through
 
 Returns the OpenChoreo pod log response for a deployed component. Query:
 `podName` (optional; a running pod of the binding is chosen when omitted),
-`container`, `sinceSeconds` (1..604800).
+`container`, `sinceSeconds` (1..604800; the last hour when omitted, so the
+response stays bounded for long-running pods).
 
 OpenChoreo authorizes its own pod log route
 (`/api/v1/namespaces/{org}/releasebindings/{binding}/k8sresources/logs`) with

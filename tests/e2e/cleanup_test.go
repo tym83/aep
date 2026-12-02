@@ -14,6 +14,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
@@ -93,7 +94,19 @@ func (s *suite) cleanupExchange(org int, method, kind, name string) (int, string
 }
 func (s *suite) cleanupList(org int, kind string) ([]map[string]any, error) {
 	if s.cleanupClient != nil {
-		list, err := s.cleanupResource(org, kind).List(context.Background(), metav1.ListOptions{})
+		// The cleanup client reaches the control plane through a port-forward
+		// that restarts on its own; retry a list that a restart cut short.
+		var list *unstructured.UnstructuredList
+		var err error
+		for attempt := 0; attempt < 3; attempt++ {
+			if attempt > 0 {
+				time.Sleep(5 * time.Second)
+			}
+			list, err = s.cleanupResource(org, kind).List(context.Background(), metav1.ListOptions{})
+			if err == nil || apierrors.IsNotFound(err) {
+				break
+			}
+		}
 		if apierrors.IsNotFound(err) {
 			return nil, nil
 		}
