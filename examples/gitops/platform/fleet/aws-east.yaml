@@ -1,0 +1,22 @@
+# A Git-driven attachment. The merge into the protected branch is the approval:
+# CODEOWNERS require a platform reviewer and, for prod or regulated clusters,
+# a different security reviewer. Assignment fields are immutable; to change
+# one, remove the file, wait for the detach, then add a new assignment.
+apiVersion: aep.aenix.io/v1alpha1
+kind: ExternalCluster
+metadata:
+  name: aws-east
+  namespace: tenant-acme
+spec:
+  source: GitOps
+  organization: acme
+  environment: prod-east
+  tier: prod
+  trustLevel: regulated
+  provider: aws
+  distro: eks
+  gatewayHost: production.apps.example.org
+  clusterProfileRef:
+    apiVersion: multicluster.x-k8s.io/v1alpha1
+    namespace: aep-acme
+    name: aws-east

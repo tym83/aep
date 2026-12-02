@@ -1,0 +1,8 @@
+# The only identity allowed to write ExternalClusters with source GitOps
+# (operator value fleet.gitops.serviceAccounts). Only the aep-fleet
+# Kustomization impersonates it; it has no other rights.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aep-fleet-gitops
+  namespace: aep-gitops

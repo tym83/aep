@@ -1,0 +1,12 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: aep
+  namespace: aep-gitops
+spec:
+  type: oci
+  interval: 1h
+  url: oci://${AEP_CHART_REGISTRY}
+  # Air gap with an authenticated or private-CA mirror: Secrets in aep-gitops.
+  # secretRef: {name: mirror-auth}
+  # certSecretRef: {name: mirror-ca}

@@ -1,0 +1,10 @@
+# Namespaces that input Secrets need before the charts that use them.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aep-system
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: itsm-acme

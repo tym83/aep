@@ -1,0 +1,9 @@
+# Copy to .github/CODEOWNERS (GitHub) or CODEOWNERS (GitLab) of the platform
+# repository and protect the main branch: required code-owner review, no
+# direct pushes. Merging is the approval for everything Flux applies.
+*                    @example/aep-platform-team
+/fleet/              @example/aep-platform-team @example/aep-security
+/secrets/            @example/aep-platform-team @example/aep-security
+/.sops.yaml          @example/aep-platform-team @example/aep-security
+/clusters/           @example/aep-platform-team @example/aep-security
+/bootstrap/          @example/aep-platform-team @example/aep-security

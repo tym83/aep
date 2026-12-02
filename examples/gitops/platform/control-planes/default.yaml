@@ -1,0 +1,15 @@
+# Served to Organizations without spec.controlPlaneRef (operator
+# controlPlane.default). DNS, the IdP realm and its clients are prepared by hand.
+apiVersion: aep.aenix.io/v1alpha1
+kind: ControlPlane
+metadata:
+  name: default
+spec:
+  domain: cp.example.org
+  ingress:
+    className: tenant-root
+    clusterIssuer: letsencrypt-prod
+  oidc:
+    issuer: https://id.example.org/realms/aep
+    portalClient:
+      secretRef: {name: aep-portal-client}

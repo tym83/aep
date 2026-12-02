@@ -1,0 +1,18 @@
+# Rate cards are versioned: publish a new object instead of editing one.
+apiVersion: aep.aenix.io/v1alpha1
+kind: RateCard
+metadata:
+  name: rates-2026-12
+spec:
+  effectiveFrom: '2026-12-01T00:00:00Z'
+  currency: USD
+  vcpuHour: 0.02
+  memoryGiBHour: 0.003
+  storageGiBMonth:
+    replicated: 0.08
+    local: 0.04
+  externalIPMonth: 2
+  bucketGiBMonth: 0.02
+  shared:
+    management: {monthly: 500, allocationKey: resourceShare}
+    aep-cp: {monthly: 300, allocationKey: equal}

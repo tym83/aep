@@ -1,0 +1,40 @@
+# One release per organization, in its own namespace (docs/itsm.md). Flux
+# drift detection restores the Roles in tenant-acme and its tier namespaces
+# when the Organization is recreated.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: aep-itsm-acme
+  namespace: aep-gitops
+spec:
+  interval: 10m
+  releaseName: aep-itsm-acme
+  targetNamespace: itsm-acme
+  storageNamespace: itsm-acme
+  chart:
+    spec:
+      chart: aep-itsm-bridge
+      version: 0.1.5
+      sourceRef:
+        kind: HelmRepository
+        name: aep
+  driftDetection:
+    mode: enabled
+  values:
+    global:
+      aepVersion: ${AEP_VERSION}
+      imageRegistry: "${AEP_IMAGE_REGISTRY}"
+    credentialsSecret: itsm-acme
+    tiers: [nonprod, prod]
+    config:
+      organization: acme
+      changeNamespace: tenant-acme
+      adapter: servicenow
+      vendorUrl: https://acme.service-now.com
+      tokenUrl: https://acme.service-now.com/oauth_token.do
+      clientId: aep-itsm-acme
+      aepUrl: https://change.example.org
+      aepTokenUrl: https://id.example.org/realms/aep/protocol/openid-connect/token
+      aepClientId: aep-itsm-acme
+      confirmationUrl: https://portal.example.org/changes
+      mirrorSince: '2026-12-01T00:00:00Z'

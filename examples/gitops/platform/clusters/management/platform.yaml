@@ -1,0 +1,193 @@
+# Chart source; its URL follows AEP_CHART_REGISTRY.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aep-sources
+  namespace: aep-gitops
+spec:
+  interval: 10m
+  retryInterval: 1m
+  timeout: 15m
+  sourceRef:
+    kind: GitRepository
+    name: aep-platform
+  path: ./sources
+  prune: true
+  wait: false
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: aep-platform-settings
+---
+# Input Secrets, SOPS-encrypted in Git. With External Secrets Operator on the
+# management cluster, use path ./secrets/external-secrets and drop decryption.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aep-secrets
+  namespace: aep-gitops
+spec:
+  interval: 10m
+  retryInterval: 1m
+  timeout: 15m
+  sourceRef:
+    kind: GitRepository
+    name: aep-platform
+  path: ./secrets/sops
+  prune: true
+  wait: false
+  decryption:
+    provider: sops
+    # age private key, created by hand: the only Secret outside Git.
+    secretRef:
+      name: sops-age
+---
+# Operator with its CRDs. Flux creates and replaces CRDs on upgrade.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aep-operator
+  namespace: aep-gitops
+spec:
+  interval: 10m
+  retryInterval: 1m
+  timeout: 15m
+  sourceRef:
+    kind: GitRepository
+    name: aep-platform
+  path: ./operator
+  prune: true
+  wait: true
+  dependsOn:
+    - name: aep-sources
+    - name: aep-secrets
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: aep-platform-settings
+---
+# Management services: change service, read API, MCP.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aep-components
+  namespace: aep-gitops
+spec:
+  interval: 10m
+  retryInterval: 1m
+  timeout: 15m
+  sourceRef:
+    kind: GitRepository
+    name: aep-platform
+  path: ./components
+  prune: true
+  wait: true
+  dependsOn:
+    - name: aep-operator
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: aep-platform-settings
+---
+# Deleting a ControlPlane tears down OpenChoreo: never pruned from Git.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aep-control-planes
+  namespace: aep-gitops
+spec:
+  interval: 10m
+  retryInterval: 1m
+  timeout: 15m
+  sourceRef:
+    kind: GitRepository
+    name: aep-platform
+  path: ./control-planes
+  prune: false
+  wait: false
+  dependsOn:
+    - name: aep-operator
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aep-rate-cards
+  namespace: aep-gitops
+spec:
+  interval: 10m
+  retryInterval: 1m
+  timeout: 15m
+  sourceRef:
+    kind: GitRepository
+    name: aep-platform
+  path: ./rate-cards
+  prune: true
+  wait: false
+  dependsOn:
+    - name: aep-operator
+---
+# Deleting an Organization decommissions its tenants and needs a maintenance
+# window (docs/known-gaps.md): never pruned from Git, delete explicitly.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aep-organizations
+  namespace: aep-gitops
+spec:
+  interval: 10m
+  retryInterval: 1m
+  timeout: 15m
+  sourceRef:
+    kind: GitRepository
+    name: aep-platform
+  path: ./organizations
+  prune: false
+  wait: false
+  dependsOn:
+    - name: aep-control-planes
+    - name: aep-rate-cards
+    - name: aep-components
+---
+# ExternalClusters with source GitOps. Runs as the dedicated ServiceAccount the
+# operator admits; removing a file detaches the cluster.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aep-fleet
+  namespace: aep-gitops
+spec:
+  interval: 10m
+  retryInterval: 1m
+  timeout: 15m
+  sourceRef:
+    kind: GitRepository
+    name: aep-platform
+  path: ./fleet
+  prune: true
+  wait: false
+  dependsOn:
+    - name: aep-organizations
+  serviceAccountName: aep-fleet-gitops
+---
+# One ITSM bridge release per organization.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aep-itsm
+  namespace: aep-gitops
+spec:
+  interval: 10m
+  retryInterval: 1m
+  timeout: 15m
+  sourceRef:
+    kind: GitRepository
+    name: aep-platform
+  path: ./itsm
+  prune: true
+  wait: true
+  dependsOn:
+    - name: aep-organizations
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: aep-platform-settings
