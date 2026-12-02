@@ -9,6 +9,7 @@ import (
 func (in *Organization) DeepCopyInto(out *Organization) {
 	*out = *in
 	in.ObjectMeta.DeepCopyInto(&out.ObjectMeta)
+	out.Spec.AI = in.Spec.AI.DeepCopy()
 	if in.Spec.VCS != nil {
 		v := *in.Spec.VCS
 		out.Spec.VCS = &v

@@ -136,6 +136,7 @@ type PolicySpec struct {
 const AdoptControlPlaneAnnotation = "aep.aenix.io/adopt-control-plane"
 
 type OrganizationSpec struct {
+	AI     *AISpec     `json:"ai,omitempty"`
 	VCS    *VCSSpec    `json:"vcs,omitempty"`
 	GitOps *GitOpsSpec `json:"gitops,omitempty"`
 	// ITSM, when set, makes the operator run the organization's ITSM bridge.

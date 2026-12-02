@@ -120,7 +120,10 @@ func Validate(o *api.Organization) error {
 		}
 	}
 	_, _, err := QuotaAllocation(o.Spec.Quotas, len(Tiers(o)))
-	return err
+	if err != nil {
+		return err
+	}
+	return ValidateAI(o)
 }
 
 // Quotas are the total user budget. Remainders go to the first tier, preserving the total.

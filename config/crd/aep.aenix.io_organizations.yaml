@@ -676,6 +676,150 @@
                         "description": "Tiers whose tenant namespaces the bridge reads for CMDB inventory; default every tier of the organization."
                       }
                     }
+                  },
+                  "ai": {
+                    "type": "object",
+                    "required": [
+                      "tiers"
+                    ],
+                    "properties": {
+                      "tiers": {
+                        "type": "object",
+                        "properties": {
+                          "nonprod": {
+                            "type": "object",
+                            "required": [
+                              "tokensMonthly"
+                            ],
+                            "properties": {
+                              "gpu": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "integer",
+                                  "format": "int64",
+                                  "minimum": 0
+                                }
+                              },
+                              "tokensMonthly": {
+                                "type": "string",
+                                "pattern": "^[0-9]{1,15}(\\.[0-9]{1,9})?$"
+                              },
+                              "models": {
+                                "type": "object",
+                                "properties": {
+                                  "allowed": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "x-kubernetes-list-type": "set",
+                                    "maxItems": 256
+                                  },
+                                  "requireApproved": {
+                                    "type": "boolean"
+                                  },
+                                  "requireSigned": {
+                                    "type": "boolean"
+                                  },
+                                  "maxRiskClass": {
+                                    "type": "string",
+                                    "enum": [
+                                      "minimal",
+                                      "limited",
+                                      "high",
+                                      "unacceptable"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "prod": {
+                            "type": "object",
+                            "required": [
+                              "tokensMonthly"
+                            ],
+                            "properties": {
+                              "gpu": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "integer",
+                                  "format": "int64",
+                                  "minimum": 0
+                                }
+                              },
+                              "tokensMonthly": {
+                                "type": "string",
+                                "pattern": "^[0-9]{1,15}(\\.[0-9]{1,9})?$"
+                              },
+                              "models": {
+                                "type": "object",
+                                "properties": {
+                                  "allowed": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "x-kubernetes-list-type": "set",
+                                    "maxItems": 256
+                                  },
+                                  "requireApproved": {
+                                    "type": "boolean"
+                                  },
+                                  "requireSigned": {
+                                    "type": "boolean"
+                                  },
+                                  "maxRiskClass": {
+                                    "type": "string",
+                                    "enum": [
+                                      "minimal",
+                                      "limited",
+                                      "high",
+                                      "unacceptable"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "externalProviders": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "x-kubernetes-list-type": "set"
+                      },
+                      "guardrails": {
+                        "type": "object",
+                        "properties": {
+                          "policy": {
+                            "type": "string"
+                          },
+                          "failMode": {
+                            "type": "string",
+                            "enum": [
+                              "closed",
+                              "open"
+                            ],
+                            "default": "closed"
+                          }
+                        }
+                      },
+                      "contentLogging": {
+                        "type": "string",
+                        "enum": [
+                          "off",
+                          "hashed",
+                          "encrypted-full"
+                        ],
+                        "default": "hashed"
+                      },
+                      "dedicatedGateway": {
+                        "type": "boolean"
+                      }
+                    }
                   }
                 },
                 "x-kubernetes-validations": [
