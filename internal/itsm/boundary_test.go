@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	corev1 "k8s.io/api/core/v1"
 )
 
 func TestInboundBoundaryAndRotation(t *testing.T) {
@@ -113,5 +115,30 @@ func TestOAuthPermanentFailureIsTerminalAndRedacted(t *testing.T) {
 	err := h.Do(context.Background(), "GET", "/api", "", nil, nil)
 	if permanent(err) != 401 || strings.Contains(err.Error(), "SECRET") {
 		t.Fatal(err)
+	}
+}
+
+func TestRetryDropsRecordsWithoutEvent(t *testing.T) {
+	store := testStore(t)
+	engine := &Engine{Store: store, Adapter: deliveryFunc(func(context.Context, Event, string) (string, error) { return "", nil })}
+	cm, _, err := store.get(context.Background(), "change/acme/empty")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.save(context.Background(), cm, Record{Attempts: 1, Next: time.Now().Add(-time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Retry(context.Background()); err != nil {
+		t.Fatalf("an empty record must not fail the retry pass: %v", err)
+	}
+	if err := engine.Retry(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	list := &corev1.ConfigMapList{}
+	if err := store.Client.List(context.Background(), list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 0 {
+		t.Fatalf("empty record kept: %d", len(list.Items))
 	}
 }
