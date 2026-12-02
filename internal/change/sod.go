@@ -16,6 +16,7 @@ const (
 	GroupPlatformTeam   = "aep-platform-team"
 	GroupSecurity       = "aep-security"
 	GroupSecurityOnCall = "aep-security-oncall"
+	RoleAuditor         = "auditor"
 	RoleApprover        = "approver"
 	RolePlatform        = "platform"
 	RoleSecurity        = "security"
@@ -111,9 +112,17 @@ const (
 	RequireAIConditionalSecurity
 	RequirePlatform
 	RequireOrgAndPlatform
+	RequireSecurity
+	RequireAuditorAndSecurity
 )
 
 func RequirementFor(spec api.ChangeRequestSpec) DecisionRequirement {
+	if spec.Operation == api.OperationGuardrailChange {
+		return RequireSecurity
+	}
+	if spec.Operation == api.OperationContentLogAccess {
+		return RequireAuditorAndSecurity
+	}
 	if spec.Operation == api.OperationModelRetire {
 		return RequireOrgAndPlatform
 	}
@@ -155,6 +164,13 @@ func EligibleRole(spec api.ChangeRequestSpec, groups []string) (string, bool) {
 		return "", false
 	}
 	switch RequirementFor(spec) {
+	case RequireSecurity, RequireAuditorAndSecurity:
+		if HasGroup(groups, GroupSecurity) {
+			return RoleSecurity, true
+		}
+		if RequirementFor(spec) == RequireAuditorAndSecurity && HasGroup(groups, "aep-"+spec.Organization+"-auditor") {
+			return RoleAuditor, true
+		}
 	case RequireOrgAndPlatform:
 		if HasGroup(groups, GroupPlatformTeam) {
 			return RolePlatform, true
@@ -199,6 +215,9 @@ func ValidateRequester(spec api.ChangeRequestSpec) error {
 // account, and only groups matching the required role. The earliest eligible
 // decision wins so a race between approvers resolves deterministically.
 func EvaluateApprovals(spec api.ChangeRequestSpec, approvals []api.ChangeApproval) (api.ChangePhase, string, string) {
+	if spec.Operation == api.OperationGuardrailChange || spec.Operation == api.OperationContentLogAccess {
+		return evaluateAIPolicyApprovals(spec, approvals)
+	}
 	if spec.Operation == api.OperationModelRetire {
 		return evaluateRetirementApprovals(spec, approvals)
 	}

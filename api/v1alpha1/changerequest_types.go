@@ -7,10 +7,12 @@ import (
 
 // ChangeOperation is the typed operation a ChangeRequest asks for. Every
 // operation has its own desired-payload schema and handler.
-// +kubebuilder:validation:Enum=model-retire;apikey-issue;ai-budget-change;model-promote;model-rollback;model-approve;apikey-revoke;promote;rollback;resource-update;resource-restore;credential-rotate;policy-exception;breakglass;organization-change;cluster-attach;cluster-detach;machine-approve;machine-decommission;decommission
+// +kubebuilder:validation:Enum=guardrail-change;content-log-access;model-retire;apikey-issue;ai-budget-change;model-promote;model-rollback;model-approve;apikey-revoke;promote;rollback;resource-update;resource-restore;credential-rotate;policy-exception;breakglass;organization-change;cluster-attach;cluster-detach;machine-approve;machine-decommission;decommission
 type ChangeOperation string
 
 const (
+	OperationGuardrailChange     ChangeOperation = "guardrail-change"
+	OperationContentLogAccess    ChangeOperation = "content-log-access"
 	OperationModelRetire         ChangeOperation = "model-retire"
 	OperationAPIKeyIssue         ChangeOperation = "apikey-issue"
 	OperationAIBudgetChange      ChangeOperation = "ai-budget-change"

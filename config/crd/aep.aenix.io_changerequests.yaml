@@ -84,6 +84,8 @@ spec:
                 - rollback
                 - resource-update
                 - resource-restore
+                - guardrail-change
+                - content-log-access
                 - model-retire
                 - apikey-issue
                 - ai-budget-change

@@ -340,3 +340,11 @@ the named tier policy, verifies its organization ownership and rejects changes
 to currency, prepaid mode, thresholds or any other policy field. The operator
 continues to own and reconcile UsagePolicy; the importer does not introduce a
 second writer. Explicit operation annotations must match the document kind.
+
+The ChangeRequest API also declares `guardrail-change` and `content-log-access`
+with normal human approval only, in `prod` or `nonprod`. Guardrail changes require
+security; content access requires two distinct people, an organization auditor
+and security. Self-approval, service accounts and system decisions cannot satisfy
+these requirements. These two operations still return `NotImplemented`: the
+upstream policy and temporary access resource/consumer contracts are missing.
+Their payload schema and execution are not yet available; approval grants no access.
