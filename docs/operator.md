@@ -227,6 +227,9 @@ for future accounting integrations, not billing implementation.
     then create a Flux GitRepository and Kustomization on management that
     apply the repository to the organization namespace (`GitOpsReady`, see
     [organization repository](gitops.md#organization-repository)).
+12. Bind every Project to the first environment of its DeploymentPipeline
+    when that environment is nonprod (`ProjectBindingsReady`, see
+    [project bindings](#project-bindings)).
 
 The conditions carry observedGeneration; errors return through the
 controller workqueue's exponential backoff. Successful organizations poll every
@@ -234,6 +237,56 @@ minute for external drift and connection changes. Reconciliation never rolls bac
 completed resources. aep-cp objects are written through the operator's Kubernetes
 client, not delegated user credentials. Cluster changes and source outages do not
 justify transferring ownership to pre-existing objects.
+
+## Project bindings
+
+OpenChoreo creates a project's data plane namespace
+(`dp-<org>-<project>-<env>-<hash>`) only for a ProjectReleaseBinding, and every
+component ReleaseBinding in an environment without one fails with
+`namespaces "dp-..." not found`. Components deploy themselves to the first
+environment through `autoDeploy`, while a Project has no such field, so the
+operator gives every Project its binding for the first environment: a new
+project becomes usable in dev without manual steps, whether it came from the
+portal, the OpenChoreo API or the organization repository.
+
+On every Organization reconcile the operator lists the Projects and
+ProjectReleaseBindings of the organization namespace on the control plane
+and, for each Project:
+
+- skips a Project that is being deleted; OpenChoreo deletes its bindings;
+- finds the first environment of the Project's DeploymentPipeline, the source
+  of a promotion path that no path targets, and does nothing unless
+  `spec.environments` gives that environment the `nonprod` tier. Production
+  bindings are written only by the change controller after an approved
+  ChangeRequest;
+- takes the release from `Project.status.latestRelease.name`, which
+  OpenChoreo's Project controller sets whenever it cuts a new ProjectRelease,
+  and waits until that ProjectRelease exists. The operator neither guesses the
+  release from labels nor picks the newest by creation time, because the
+  Project status is the controller's own record of its latest release;
+- creates `ProjectReleaseBinding <project>-<env>` with `mode: Manage`, the
+  project as owner, that release, and the labels `aep.aenix.io/organization:
+  <organization UID>` and `aep.aenix.io/project-binding: first-environment`,
+  when the project has no binding for that environment;
+- moves `spec.projectRelease` of a binding to the new latest release only when
+  the binding is the operator's own: it carries both labels, Flux does not
+  apply it (no `kustomize.toolkit.fluxcd.io/name` label), and no field manager
+  other than `aep-operator` has written its release.
+
+Any other binding belongs to whoever wrote it, and the operator never adopts
+it: a binding from the organization repository or `kubectl`, a binding of the
+same project and environment under another name, or the operator's binding
+after someone pinned another release with `occ project promote` or
+`kubectl edit`. The operator then leaves the project alone, and promotion
+from that binding is manual, as in plain OpenChoreo. The Organization's
+minute resync picks up new Projects and releases; the operator keeps no
+watch on the control plane. The operator identity on the control plane already
+manages every `openchoreo.dev` resource, so the step needs no additional RBAC.
+
+`ProjectBindingsReady` reports how many projects the operator bound, how many
+have their own binding, how many wait for a release and how many stay unbound
+because their first environment is production. A failure does not block the
+other steps.
 
 ## Organization user access
 

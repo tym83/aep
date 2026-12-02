@@ -238,6 +238,22 @@ sets it. `go test ./examples/...` runs every object through the operator's
 GitOps admission as the impersonated identity and, when the pinned OpenChoreo
 chart is in `release/.cache`, validates it against the OpenChoreo CRDs.
 
+### Projects in dev
+
+The repository does not need a ProjectReleaseBinding for its projects. The
+operator binds every Project to the first environment of its pipeline when
+that environment is nonprod, using the release in
+`Project.status.latestRelease`, and moves the binding along as the project
+changes (see [project bindings](operator.md#project-bindings)). A binding
+declared in the repository still works and takes precedence: the operator
+leaves bindings it did not create untouched, so a repository that pins a
+release keeps it. Removing such a binding from the repository makes Flux
+prune it, and OpenChoreo deletes the project's dev namespace with it. The
+operator creates its own `<project>-<env>` binding at the next Organization
+resync, within a minute, and OpenChoreo then recreates the namespace and
+redeploys the components; plan the removal for a moment when a short dev
+outage is acceptable.
+
 ### Delivery and identity
 
 The operator creates four objects named `aep-gitops-<org>` in the management
@@ -372,6 +388,10 @@ that block deletion.
   `bao login -method=oidc`, becomes a Secret in the dev data plane, and the
   workload sees the value.
 - Removing `spec.gitops` leaves the applied objects in place.
+- A Project pushed without a ProjectReleaseBinding gets
+  `ProjectReleaseBinding <project>-<env>` for the first environment within a
+  minute, its `dp-...` namespace appears, and the component bound by
+  `autoDeploy` becomes Ready.
 
 ## Production
 
