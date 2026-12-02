@@ -105,3 +105,12 @@ excluded, while GPU capacity remains unallocated in the AEP currency. No
 currency conversion is performed. The adapter has unit and HTTP contract tests;
 the new cozyai allocation feed still needs a pinned integration release and a
 live end-to-end test.
+
+The operator now delivers each configured tier's `UsagePolicy/default` with the
+active AEP RateCard currency, a monthly token budget and a 100% `block-new`
+threshold. It refuses to adopt policies owned by another administrator. A
+versioned `aep-ai-desired` ConfigMap records the remaining desired settings;
+it is not a gateway policy and has no runtime consumer yet. `AIReady` remains
+False/Pending until GPU budget and gateway policy integration is implemented.
+Other organization steps continue, but the organization stays Pending. With no
+`spec.ai`, this step does not contact cozyai and succeeds.
