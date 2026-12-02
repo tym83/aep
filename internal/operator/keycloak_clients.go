@@ -24,6 +24,10 @@ const KeycloakClientsCondition = "KeycloakClientsReady"
 // deletes only clients carrying its organization's name there.
 const KeycloakClientOwnerAttribute = "aep.aenix.io/organization"
 
+// KeycloakClientControlPlaneAttribute marks a Keycloak client as owned by
+// the ControlPlane it names, such as the client of its OpenBao.
+const KeycloakClientControlPlaneAttribute = "aep.aenix.io/control-plane"
+
 // KeycloakClientLabel names, on a Secret the operator writes, the Keycloak
 // client whose credentials it holds.
 const KeycloakClientLabel = "aep.aenix.io/keycloak-client"
@@ -361,7 +365,30 @@ func clientMatches(got, want kcClient) bool {
 // owner, such as one an administrator made by hand, is adopted; its secret
 // is kept. A client owned by another organization is refused.
 func (k *keycloakAdmin) ensureClient(ctx context.Context, org string, want kcClient) (*kcClient, string, error) {
-	want.Attributes = map[string]string{KeycloakClientOwnerAttribute: org}
+	return k.ensureOwnedClient(ctx, KeycloakClientOwnerAttribute, org, want)
+}
+
+// keycloakOwnerAttributes are the client attributes that name an owner: an
+// organization or a ControlPlane.
+var keycloakOwnerAttributes = []string{KeycloakClientOwnerAttribute, KeycloakClientControlPlaneAttribute}
+
+// clientOwnerConflict names the owner of a client that belongs to someone
+// other than attribute=owner, or returns "".
+func clientOwnerConflict(c *kcClient, attribute, owner string) string {
+	for _, a := range keycloakOwnerAttributes {
+		if v := c.Attributes[a]; v != "" && (a != attribute || v != owner) {
+			if a == KeycloakClientControlPlaneAttribute {
+				return "control plane " + v
+			}
+			return "organization " + v
+		}
+	}
+	return ""
+}
+
+// ensureOwnedClient is ensureClient for the owner named by attribute.
+func (k *keycloakAdmin) ensureOwnedClient(ctx context.Context, attribute, owner string, want kcClient) (*kcClient, string, error) {
+	want.Attributes = map[string]string{attribute: owner}
 	got, err := k.findClient(ctx, want.ClientID)
 	if err != nil {
 		return nil, "", err
@@ -381,8 +408,8 @@ func (k *keycloakAdmin) ensureClient(ctx context.Context, org string, want kcCli
 			return nil, "", fmt.Errorf("Keycloak client %s not found after creation", want.ClientID)
 		}
 	}
-	if owner := got.Attributes[KeycloakClientOwnerAttribute]; owner != "" && owner != org {
-		return nil, "", fmt.Errorf("Keycloak client %s belongs to organization %s", want.ClientID, owner)
+	if other := clientOwnerConflict(got, attribute, owner); other != "" {
+		return nil, "", fmt.Errorf("Keycloak client %s belongs to %s", want.ClientID, other)
 	}
 	if !clientMatches(*got, want) {
 		update := want
@@ -436,8 +463,13 @@ func (k *keycloakAdmin) clientSecret(ctx context.Context, c *kcClient) (string, 
 // deleteOwnedClient deletes the client when the organization owns it; a
 // client of another owner, or of none, is never deleted.
 func (k *keycloakAdmin) deleteOwnedClient(ctx context.Context, org, clientID string) error {
+	return k.deleteClientOwnedBy(ctx, KeycloakClientOwnerAttribute, org, clientID)
+}
+
+// deleteClientOwnedBy deletes the client when attribute names owner.
+func (k *keycloakAdmin) deleteClientOwnedBy(ctx context.Context, attribute, owner, clientID string) error {
 	got, err := k.findClient(ctx, clientID)
-	if err != nil || got == nil || got.Attributes[KeycloakClientOwnerAttribute] != org {
+	if err != nil || got == nil || got.Attributes[attribute] != owner {
 		return err
 	}
 	code, err := k.do(ctx, "DELETE", "/clients/"+url.PathEscape(got.ID), nil, nil)

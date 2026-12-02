@@ -181,11 +181,12 @@ func (b *openBao) disable(ctx context.Context, kind, path string) error {
 func tierSecretPath(org, tier string) string { return "aep/" + org + "/" + tier }
 
 // tierPolicy is the OpenBao policy name of one organization tier; access is
-// "read" or "write".
+// "read", "write" or "list".
 func tierPolicy(org, tier, access string) string { return "aep-" + org + "-" + tier + "-" + access }
 
-// tierPolicies are the read policy bound to the tier's ClusterSecretStore and
-// the write policy for people who manage the tier's secrets.
+// tierPolicies are the read policy bound to the tier's ClusterSecretStore,
+// the write policy for people who manage the tier's secrets and the list
+// policy for people who may see which secrets exist but not their values.
 func tierPolicies(org, tier string) map[string]string {
 	p := tierSecretPath(org, tier)
 	return map[string]string{
@@ -193,6 +194,7 @@ func tierPolicies(org, tier string) map[string]string {
 			p+"/data/*", p+"/metadata/*"),
 		tierPolicy(org, tier, "write"): fmt.Sprintf("path %q {\n  capabilities = [\"create\", \"read\", \"update\", \"delete\"]\n}\npath %q {\n  capabilities = [\"read\", \"list\", \"delete\"]\n}\n",
 			p+"/data/*", p+"/metadata/*"),
+		tierPolicy(org, tier, "list"): fmt.Sprintf("path %q {\n  capabilities = [\"read\", \"list\"]\n}\n", p+"/metadata/*"),
 	}
 }
 
@@ -234,6 +236,104 @@ func (b *openBao) configureTier(ctx context.Context, org, tier, issuer string, k
 		"token_ttl":       "10m",
 		"token_max_ttl":   "10m",
 	}, nil)
+}
+
+// OpenBaoOIDCMount is the path of the OIDC auth method people sign in
+// with: the default of "bao login -method=oidc".
+const OpenBaoOIDCMount = "oidc"
+
+// configureOIDC makes the OIDC auth method sign people in through the
+// Keycloak client clientID of the realm issuer. OpenBao, not the browser or
+// the CLI, redeems the authorization code, so the client secret stays in
+// OpenBao, which never returns it.
+func (b *openBao) configureOIDC(ctx context.Context, issuer, caPEM, clientID, secret string) error {
+	if err := b.enable(ctx, "auth", OpenBaoOIDCMount, M{"type": "oidc", "description": "AEP people through Keycloak", "config": M{"listing_visibility": "unauth"}}); err != nil {
+		return err
+	}
+	config := M{"oidc_discovery_url": issuer, "oidc_client_id": clientID, "oidc_client_secret": secret, "oidc_discovery_ca_pem": caPEM}
+	return b.do(ctx, http.MethodPost, "auth/"+OpenBaoOIDCMount+"/config", config, nil)
+}
+
+// PeopleRole is the OpenBao OIDC role of an AEP role of an organization; it
+// has the name of the role's Keycloak group.
+func PeopleRole(org, role string) string { return "aep-" + org + "-" + role }
+
+// PeoplePolicies maps the AEP roles of an organization to the tier policies
+// their OIDC roles grant: platform engineers and administrators manage the
+// secrets of every tier, developers those of nonprod, auditors see which
+// secrets exist without reading them, and approvers get nothing.
+func PeoplePolicies(org string, tiers []string) map[string][]string {
+	out := map[string][]string{}
+	for _, tier := range tiers {
+		write := tierPolicy(org, tier, "write")
+		out["platform"] = append(out["platform"], write)
+		out["admin"] = append(out["admin"], write)
+		if tier == "nonprod" {
+			out["developer"] = append(out["developer"], write)
+		}
+		out["auditor"] = append(out["auditor"], tierPolicy(org, tier, "list"))
+	}
+	return out
+}
+
+// peopleAccess are the inputs of an organization's OIDC roles.
+type peopleAccess struct {
+	// clientID is the audience of the ID tokens OpenBao accepts.
+	clientID string
+	// usernameClaim names the person in OpenBao's identity and audit log.
+	usernameClaim string
+	// redirectURIs are the callbacks of the CLI and the UI.
+	redirectURIs []string
+}
+
+// configurePeople keeps one OIDC role per AEP role of the organization that
+// has secret access, bound to the members of the role's Keycloak group, and
+// removes the roles of AEP roles without access. Without the OIDC auth
+// method there is nothing to configure.
+func (b *openBao) configurePeople(ctx context.Context, org string, tiers []string, a peopleAccess) (bool, error) {
+	paths, err := b.mounted(ctx, "auth")
+	if err != nil || !paths[OpenBaoOIDCMount+"/"] {
+		return false, err
+	}
+	policies := PeoplePolicies(org, tiers)
+	for _, role := range roles {
+		path := "auth/" + OpenBaoOIDCMount + "/role/" + PeopleRole(org, role)
+		if len(policies[role]) == 0 {
+			if err = b.do(ctx, http.MethodDelete, path, nil, nil); err != nil {
+				return false, err
+			}
+			continue
+		}
+		if err = b.do(ctx, http.MethodPost, path, M{
+			"role_type":             "oidc",
+			"user_claim":            a.usernameClaim,
+			"bound_audiences":       []string{a.clientID},
+			"bound_claims_type":     "string",
+			"bound_claims":          M{"groups": UserGroups(org, role)},
+			"oidc_scopes":           []string{GroupsScope},
+			"allowed_redirect_uris": a.redirectURIs,
+			"token_policies":        policies[role],
+			"token_ttl":             "1h",
+			"token_max_ttl":         "8h",
+		}, nil); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// removePeople deletes the organization's OIDC roles.
+func (b *openBao) removePeople(ctx context.Context, org string) error {
+	paths, err := b.mounted(ctx, "auth")
+	if err != nil || !paths[OpenBaoOIDCMount+"/"] {
+		return err
+	}
+	for _, role := range roles {
+		if err = b.do(ctx, http.MethodDelete, "auth/"+OpenBaoOIDCMount+"/role/"+PeopleRole(org, role), nil, nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // removeTier deletes the auth method, policies and KV mount of one
