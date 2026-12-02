@@ -73,8 +73,11 @@ type fakeVCS struct {
 	mu       sync.Mutex
 	files    map[string]map[string]string // ref -> path -> content
 	// GitLab: approvals with times; versions with the head push time.
+	// versions, when set, replaces the default history: oldSHA an hour
+	// before pushedAt, then headSHA at pushedAt.
 	approvals []map[string]any
 	pushedAt  time.Time
+	versions  []map[string]any
 	// GitHub: reviews.
 	reviews  []map[string]any
 	statuses []map[string]string
@@ -122,10 +125,14 @@ func (f *fakeVCS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case path == project+"/merge_requests/7/diffs":
 			reply([]any{map[string]any{"old_path": "production/shop.yaml", "new_path": "production/shop.yaml"}, map[string]any{"old_path": "README.md", "new_path": "README.md"}})
 		case path == project+"/merge_requests/7/versions":
-			reply([]any{
-				map[string]any{"head_commit_sha": headSHA, "created_at": f.pushedAt},
-				map[string]any{"head_commit_sha": oldSHA, "created_at": f.pushedAt.Add(-time.Hour)},
-			})
+			versions := f.versions
+			if versions == nil {
+				versions = []map[string]any{
+					{"id": 2, "head_commit_sha": headSHA, "created_at": f.pushedAt},
+					{"id": 1, "head_commit_sha": oldSHA, "created_at": f.pushedAt.Add(-time.Hour)},
+				}
+			}
+			reply(versions)
 		case path == project+"/merge_requests/7/approvals":
 			reply(map[string]any{"approved_by": f.approvals})
 		case strings.HasPrefix(path, project+"/repository/files/"):
@@ -279,6 +286,47 @@ func TestGitLabMergeRequestBecomesApprovedChange(t *testing.T) {
 	}
 	if len(h.vcs.statuses) != 1 || h.vcs.statuses[0]["state"] != "pending" || !strings.Contains(h.vcs.statuses[0]["description"], cr.Name) {
 		t.Fatalf("statuses %v", h.vcs.statuses)
+	}
+}
+
+// TestGitLabApprovalCoversHead checks which approvals cover the merged head
+// when GitLab writes a merge request version shortly after the push it
+// records.
+func TestGitLabApprovalCoversHead(t *testing.T) {
+	at := testNow.Add(-2 * time.Hour)
+	v := func(id int, sha string, created time.Time) map[string]any {
+		return map[string]any{"id": id, "head_commit_sha": sha, "created_at": created}
+	}
+	for _, c := range []struct {
+		name     string
+		versions []map[string]any
+		approved time.Time
+		counts   bool
+	}{
+		{"single version, approved before GitLab wrote it", []map[string]any{v(1, headSHA, at)}, at.Add(-300 * time.Millisecond), true},
+		{"single version, approved after it", []map[string]any{v(1, headSHA, at)}, at.Add(time.Second), true},
+		{"old head approved before the new push", []map[string]any{v(2, headSHA, at), v(1, oldSHA, at.Add(-time.Hour))}, at.Add(-30 * time.Minute), false},
+		{"approved while the new head's version was pending", []map[string]any{v(2, headSHA, at), v(1, oldSHA, at.Add(-time.Hour))}, at.Add(-300 * time.Millisecond), false},
+		{"approved after the new head", []map[string]any{v(2, headSHA, at), v(1, oldSHA, at.Add(-time.Hour))}, at.Add(time.Second), true},
+		{"head returned to after another head", []map[string]any{v(3, headSHA, at), v(1, headSHA, at.Add(-2*time.Hour)), v(2, oldSHA, at.Add(-time.Hour))}, at.Add(-90 * time.Minute), false},
+		{"head returned to, approved after the return", []map[string]any{v(1, headSHA, at.Add(-2*time.Hour)), v(3, headSHA, at), v(2, oldSHA, at.Add(-time.Hour))}, at.Add(time.Second), true},
+		{"head kept over two versions", []map[string]any{v(3, headSHA, at), v(2, headSHA, at.Add(-time.Hour)), v(1, oldSHA, at.Add(-2*time.Hour))}, at.Add(-30 * time.Minute), true},
+		{"head kept, approved before it arrived", []map[string]any{v(3, headSHA, at), v(2, headSHA, at.Add(-time.Hour)), v(1, oldSHA, at.Add(-2*time.Hour))}, at.Add(-90 * time.Minute), false},
+		{"latest version is another head", []map[string]any{v(1, headSHA, at.Add(-time.Hour)), v(2, oldSHA, at)}, at.Add(time.Second), false},
+		{"tied creation times ordered by id", []map[string]any{v(2, headSHA, at), v(1, oldSHA, at)}, at.Add(-time.Second), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, "gitlab")
+			h.vcs.versions = c.versions
+			h.approveGitLab("bob", c.approved)
+			if _, e := h.source.ProcessMergeRequest(context.Background(), "acme", "7"); e != nil {
+				t.Fatal(e)
+			}
+			got := approvers(h.changes(t)[0])
+			if c.counts != (len(got) == 1 && got[0] == "bob/vcs/approver") || len(got) > 1 {
+				t.Fatalf("approvals %v, want counted %v", got, c.counts)
+			}
+		})
 	}
 }
 
