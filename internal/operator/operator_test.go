@@ -302,12 +302,19 @@ func TestDeleteBlockedByComponent(t *testing.T) {
 	o.Annotations = map[string]string{"aep.aenix.io/confirm-delete": "acme"}
 	component := obj(ocAPI, "Component", "acme", "checkout", M{})
 	d := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme(), component)
-	s := &session{o: o, r: &Reconciler{}, cp: &Cluster{Dynamic: d}}
+	mgmt := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
+	s := &session{o: o, r: &Reconciler{Management: &Cluster{Dynamic: mgmt}}, cp: &Cluster{Dynamic: d}}
 	if e := s.delete(context.Background()); e == nil || !strings.Contains(e.Error(), "checkout") {
 		t.Fatal(e)
 	}
 	for _, a := range d.Actions() {
-		if a.GetVerb() != "list" {
+		if a.GetVerb() != "list" && a.GetVerb() != "get" {
+			t.Fatal("mutation before preflight", a)
+		}
+	}
+	// Without an organization repository, stopping it only reads.
+	for _, a := range mgmt.Actions() {
+		if a.GetVerb() != "get" {
 			t.Fatal("mutation before preflight", a)
 		}
 	}
@@ -321,12 +328,19 @@ func TestDeleteBlockedByProject(t *testing.T) {
 	project := obj(ocAPI, "Project", "acme", "payments", M{})
 	gv := project.GroupVersionKind().GroupVersion()
 	d := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{gv.WithResource("components"): "ComponentList", gv.WithResource("projects"): "ProjectList"}, project)
-	s := &session{o: o, r: &Reconciler{}, cp: &Cluster{Dynamic: d}}
+	mgmt := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
+	s := &session{o: o, r: &Reconciler{Management: &Cluster{Dynamic: mgmt}}, cp: &Cluster{Dynamic: d}}
 	if e := s.delete(context.Background()); e == nil || !strings.Contains(e.Error(), "Project acme/payments") {
 		t.Fatal(e)
 	}
 	for _, a := range d.Actions() {
-		if a.GetVerb() != "list" {
+		if a.GetVerb() != "list" && a.GetVerb() != "get" {
+			t.Fatal("mutation before preflight", a)
+		}
+	}
+	// Without an organization repository, stopping it only reads.
+	for _, a := range mgmt.Actions() {
+		if a.GetVerb() != "get" {
 			t.Fatal("mutation before preflight", a)
 		}
 	}

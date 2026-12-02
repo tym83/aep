@@ -79,9 +79,11 @@ type session struct {
 	gateway     string
 	// resolved is the aep-cp serving the Organization, once resolved.
 	resolved *controlPlaneTarget
+	// gitopsMessage is the GitOpsReady message after a successful step.
+	gitopsMessage string
 }
 
-var conditionTypes = []string{"TenantsReady", ComponentAccessCondition, "ClustersReady", "NetworkPathsReady", "DataPlanesConnected", "PoliciesReady", "OpenChoreoNamespaceReady", "BridgesReady", "AccessReady", KeycloakClientsCondition, "SecretStoreReady", "VCSReady", "ArgoCDReady"}
+var conditionTypes = []string{"TenantsReady", ComponentAccessCondition, "ClustersReady", "NetworkPathsReady", "DataPlanesConnected", "PoliciesReady", "OpenChoreoNamespaceReady", "BridgesReady", "AccessReady", KeycloakClientsCondition, "SecretStoreReady", "VCSReady", GitOpsCondition, "ArgoCDReady"}
 
 func retryLimiter() workqueue.TypedRateLimiter[ctrl.Request] {
 	return workqueue.NewTypedItemExponentialFailureRateLimiter[ctrl.Request](5*time.Millisecond, 2*time.Minute)
@@ -174,6 +176,9 @@ func (s *session) steps() []reconcileStep {
 		{name: KeycloakClientsCondition, run: s.keycloakClients, message: s.keycloakClientsMessage},
 		{name: "BridgesReady", run: s.bridges},
 		{name: "VCSReady", run: s.vcs},
+		// The organization repository confines its identity before Flux
+		// applies anything; it reads the same VCS read credential.
+		{name: GitOpsCondition, run: s.gitops, message: func() string { return s.gitopsMessage }, reason: gitOpsReason},
 		{name: "ArgoCDReady", run: s.argocd},
 	}
 }
@@ -247,6 +252,10 @@ func organizationStepPolicy(o *api.Organization, steps []reconcileStep) []reconc
 				}
 				return "Desired state verified"
 			}
+		case GitOpsCondition:
+			// Repository content is the developers'; a failing revision
+			// does not hold the Organization.
+			out[i].nonBlocking = true
 		case "ArgoCDReady":
 			out[i].nonBlocking = true
 			out[i].message = func() string {

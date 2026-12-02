@@ -16,6 +16,10 @@ func (in *Organization) DeepCopyInto(out *Organization) {
 			out.Spec.VCS.CABundleSecretRef = &ref
 		}
 	}
+	if in.Spec.GitOps != nil {
+		g := *in.Spec.GitOps
+		out.Spec.GitOps = &g
+	}
 	if in.Spec.Policy.RegistryPullSecretRef != nil {
 		ref := *in.Spec.Policy.RegistryPullSecretRef
 		out.Spec.Policy.RegistryPullSecretRef = &ref

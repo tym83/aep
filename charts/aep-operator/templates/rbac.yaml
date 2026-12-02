@@ -68,7 +68,12 @@ rules:
     resources: [helmreleases]
     verbs: [get, list, watch, create, patch, delete]
   - apiGroups: [source.toolkit.fluxcd.io]
-    resources: [ocirepositories, helmrepositories]
+    resources: [ocirepositories, helmrepositories, gitrepositories]
+    verbs: [get, list, create, patch, delete]
+  # Organization repositories (spec.gitops): one Kustomization per
+  # Organization in the namespace of its control plane cluster.
+  - apiGroups: [kustomize.toolkit.fluxcd.io]
+    resources: [kustomizations]
     verbs: [get, list, create, patch, delete]
   - apiGroups: [cilium.io]
     resources: [ciliumclusterwidenetworkpolicies]

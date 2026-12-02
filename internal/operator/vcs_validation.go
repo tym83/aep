@@ -21,6 +21,9 @@ func validateIntegrations(o *api.Organization) error {
 			return fmt.Errorf("argocd.version must be the tested chart version %s", ArgoCDChartVersion)
 		}
 	}
+	if err := validateGitOps(o); err != nil {
+		return err
+	}
 	v := o.Spec.VCS
 	if v == nil {
 		return nil

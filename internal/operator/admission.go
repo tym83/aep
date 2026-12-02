@@ -73,25 +73,33 @@ func (s *session) admission(ctx context.Context) error {
 	for _, group := range groups {
 		name := "aep-" + s.o.Name + "-" + group.suffix
 		policy := obj("admissionregistration.k8s.io/v1", "ValidatingAdmissionPolicy", "", name, M{"failurePolicy": "Fail", "matchConstraints": M{"resourceRules": []any{M{"apiGroups": []any{"openchoreo.dev"}, "apiVersions": []any{"v1alpha1"}, "operations": []any{"CREATE", "UPDATE", "DELETE"}, "resources": stringsAny(group.resources)}}}, "matchConditions": []any{M{"name": "operator-exemption", "expression": "request.userInfo.username != " + string(encoded)}, M{"name": "finalizer-release", "expression": finalizerReleaseExemption}}, "validations": group.checks})
-		if e = s.cp.apply(ctx, s.o, "validatingadmissionpolicies", policy); e != nil {
-			return e
-		}
-		got, e := s.cp.get(ctx, "admissionregistration.k8s.io/v1", "validatingadmissionpolicies", "", name)
-		if e != nil {
-			return e
-		}
-		observed, _, _ := unstructured.NestedInt64(got.Object, "status", "observedGeneration")
-		if observed < got.GetGeneration() {
-			return pending("waiting for authorization admission type checking: %s", name)
-		}
-		warnings, _, _ := unstructured.NestedSlice(got.Object, "status", "typeChecking", "expressionWarnings")
-		if len(warnings) > 0 {
-			return fmt.Errorf("authorization admission type checking failed: %v", warnings)
-		}
 		binding := obj("admissionregistration.k8s.io/v1", "ValidatingAdmissionPolicyBinding", "", name, M{"policyName": name, "validationActions": []any{"Deny"}, "matchResources": M{"namespaceSelector": M{"matchLabels": M{"kubernetes.io/metadata.name": s.o.Name}}}})
-		if e = s.cp.apply(ctx, s.o, "validatingadmissionpolicybindings", binding); e != nil {
+		if e = s.applyAdmissionPolicy(ctx, policy, binding); e != nil {
 			return e
 		}
 	}
 	return nil
+}
+
+// applyAdmissionPolicy applies a ValidatingAdmissionPolicy on the control
+// plane, waits until the API server has type-checked it without warnings and
+// only then applies its binding, so a policy never enforces unchecked rules.
+func (s *session) applyAdmissionPolicy(ctx context.Context, policy, binding *unstructured.Unstructured) error {
+	name := policy.GetName()
+	if e := s.cp.apply(ctx, s.o, "validatingadmissionpolicies", policy); e != nil {
+		return e
+	}
+	got, e := s.cp.get(ctx, "admissionregistration.k8s.io/v1", "validatingadmissionpolicies", "", name)
+	if e != nil {
+		return e
+	}
+	observed, _, _ := unstructured.NestedInt64(got.Object, "status", "observedGeneration")
+	if observed < got.GetGeneration() {
+		return pending("waiting for authorization admission type checking: %s", name)
+	}
+	warnings, _, _ := unstructured.NestedSlice(got.Object, "status", "typeChecking", "expressionWarnings")
+	if len(warnings) > 0 {
+		return fmt.Errorf("authorization admission type checking failed: %v", warnings)
+	}
+	return s.cp.apply(ctx, s.o, "validatingadmissionpolicybindings", binding)
 }
