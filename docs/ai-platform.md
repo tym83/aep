@@ -262,3 +262,13 @@ schema uses integer percentages, so fractional ceilings are rounded down. The
 change remains Applying until the monitor is saved. Rollback suspends this
 monitor; the next promotion replaces it. Missing production evaluation settings
 or foreign schedule ownership block application. No Secret contents are copied.
+
+`production/ai/` also accepts `InferenceEndpoint` declarations for existing
+production endpoints. Add annotations `aep.aenix.io/operation` (`model-promote`
+or `model-rollback`) and `aep.aenix.io/revision` naming the selected revision.
+Promotion additionally requires `aep.aenix.io/evaluation`,
+`aep.aenix.io/safetyEvaluation` and `aep.aenix.io/baselineEvaluation`. The selected
+revision supplies the pinned digest, tenant Model and canary weight. The full
+reviewed spec must equal the resulting revision change; unrelated endpoint
+configuration edits are rejected at apply. The `mirror: false` export default is
+normalized. New endpoint provisioning remains outside these lifecycle handlers.

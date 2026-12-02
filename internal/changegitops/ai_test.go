@@ -96,3 +96,51 @@ spec:
 		t.Fatal("deletion must not revoke a production key")
 	}
 }
+
+func TestAIEndpointGitOps(t *testing.T) {
+	doc := `apiVersion: ai.aenix.io/v1alpha1
+kind: InferenceEndpoint
+metadata:
+  name: endpoint
+  namespace: tenant-acme-prod
+  annotations:
+    ai.aenix.io/managed-by: gitops
+    aep.aenix.io/operation: model-promote
+    aep.aenix.io/revision: candidate
+    aep.aenix.io/evaluation: candidate-eval
+    aep.aenix.io/safetyEvaluation: safety-eval
+    aep.aenix.io/baselineEvaluation: baseline-eval
+spec:
+  revisions:
+    - name: candidate
+      model: {kind: Model, name: model}
+      digest: sha256:` + strings.Repeat("a", 64) + `
+      weight: 10
+    - name: stable
+      model: {kind: Model, name: model}
+      digest: sha256:` + strings.Repeat("b", 64) + `
+      weight: 90
+`
+	p, skipped, err := Plan(testOrg(), []FileVersions{{Path: "production/ai/endpoint.yaml", Head: []byte(doc), Merged: []byte(doc)}})
+	if err != nil || len(p) != 1 || len(skipped) != 0 {
+		t.Fatalf("%v %v %v", p, skipped, err)
+	}
+	s := p[0].Spec
+	s.Requester = "developer"
+	s.Justification = "Reviewed canary"
+	if err := change.ValidateSpec(s, testNow); err != nil {
+		t.Fatal(err)
+	}
+	d, err := change.DesiredMap(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d["evaluation"] != "candidate-eval" || d["weight"] != float64(10) || d["endpointSpec"] == nil {
+		t.Fatal(d)
+	}
+	altered := strings.ReplaceAll(doc, "weight: 10", "weight: 20")
+	p, skipped, err = Plan(testOrg(), []FileVersions{{Path: "production/ai/endpoint.yaml", Head: []byte(doc), Merged: []byte(altered)}})
+	if err != nil || len(p) != 0 || len(skipped) != 1 {
+		t.Fatal("unreviewed weights accepted")
+	}
+}

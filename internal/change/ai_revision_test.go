@@ -2,6 +2,8 @@ package change
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -248,5 +250,44 @@ func TestRevisionApplyUsesChangeManagerAndStaleGuard(t *testing.T) {
 	}
 	if _, err := h.Apply(ctx, nil, cr); err == nil {
 		t.Fatal("post-apply drift ignored")
+	}
+}
+
+func TestGitOpsEndpointSpecMatchesOnlyRevisionChange(t *testing.T) {
+	for _, drift := range []bool{false, true} {
+		t.Run(fmt.Sprint(drift), func(t *testing.T) {
+			ctx := context.Background()
+			cr := revisionRequest()
+			endpoint := aiObject(cr, "InferenceEndpoint", "endpoint")
+			endpoint.SetUID("endpoint-uid")
+			endpoint.Object["spec"] = map[string]any{"suspended": false, "revisions": []any{map[string]any{"name": "stable", "digest": "sha256:" + strings.Repeat("b", 64), "weight": int64(100)}}}
+			revisions, err := desiredRevisions(endpoint, cr.Spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			expected := map[string]any{"suspended": drift, "revisions": revisions}
+			d, _ := DesiredMap(cr.Spec)
+			d["endpointSpec"] = expected
+			raw, _ := json.Marshal(d)
+			cr.Spec.Desired = rawJSON(string(raw))
+			patches := 0
+			c := fake.NewClientBuilder().WithScheme(runtime.NewScheme()).WithObjects(endpoint).WithInterceptorFuncs(interceptor.Funcs{Patch: func(context.Context, client.WithWatch, client.Object, client.Patch, ...client.PatchOption) error {
+				patches++
+				return nil
+			}}).Build()
+			h := modelRevisionHandler{c}
+			cr.Status.Before, err = h.Before(ctx, nil, cr, testNow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := h.Apply(ctx, nil, cr)
+			if drift {
+				if err == nil || patches != 0 {
+					t.Fatal("unrelated GitOps changes applied")
+				}
+			} else if err != nil || !result.Executed || patches != 1 {
+				t.Fatalf("%+v %v", result, err)
+			}
+		})
 	}
 }

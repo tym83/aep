@@ -24,7 +24,7 @@ func requireModelRevision(s api.ChangeRequestSpec, d map[string]any, _ time.Time
 	if s.Operation == api.OperationModelPromote && s.Model != api.ModelNormal {
 		return fmt.Errorf("model-promote requires normal approval")
 	}
-	allowed := []string{"revision", "digest", "namespace", "endpoint", "evaluation", "baselineEvaluation"}
+	allowed := []string{"revision", "digest", "namespace", "endpoint", "evaluation", "baselineEvaluation", "endpointSpec"}
 	required := []string{"revision", "digest"}
 	if s.Operation == api.OperationModelPromote {
 		allowed = append(allowed, "model", "safetyEvaluation", "weight")
@@ -33,6 +33,12 @@ func requireModelRevision(s api.ChangeRequestSpec, d map[string]any, _ time.Time
 	for k, v := range d {
 		if !slices.Contains(allowed, k) {
 			return fmt.Errorf("unknown model revision field %s", k)
+		}
+		if k == "endpointSpec" {
+			if spec, ok := v.(map[string]any); !ok || len(spec) == 0 {
+				return fmt.Errorf("endpointSpec must be a nonempty object")
+			}
+			continue
 		}
 		if k == "weight" {
 			n, ok := v.(float64)
@@ -212,6 +218,10 @@ func (h modelRevisionHandler) Apply(ctx context.Context, _ *ocapi.Client, cr *ap
 	}
 	spec, _, _ := unstructured.NestedMap(u.Object, "spec")
 	spec["revisions"] = revisions
+	d, _ := DesiredMap(cr.Spec)
+	if expected, ok := d["endpointSpec"].(map[string]any); ok && endpointSpecHash(expected) != endpointSpecHash(spec) {
+		return Result{}, fmt.Errorf("declared endpoint spec differs from the supported revision change; unrelated fields cannot be changed through model promotion")
+	}
 	patch := aiObject(cr, "InferenceEndpoint", u.GetName())
 	patch.SetUID(u.GetUID())
 	patch.SetResourceVersion(u.GetResourceVersion())
@@ -221,4 +231,21 @@ func (h modelRevisionHandler) Apply(ctx context.Context, _ *ocapi.Client, cr *ap
 		return Result{}, err
 	}
 	return Result{Executed: true, Message: "Endpoint revision weights applied"}, nil
+}
+
+// mirror=false is omitted by cozyai's typed exporter but explicit on promoted
+// revisions. Normalize this API default before checking the reviewed document.
+func endpointSpecHash(spec map[string]any) string {
+	raw, _ := json.Marshal(spec)
+	var normalized map[string]any
+	_ = json.Unmarshal(raw, &normalized)
+	revisions, _ := normalized["revisions"].([]any)
+	for _, item := range revisions {
+		if rev, ok := item.(map[string]any); ok {
+			if _, exists := rev["mirror"]; !exists {
+				rev["mirror"] = false
+			}
+		}
+	}
+	return policy.Hash(normalized)
 }

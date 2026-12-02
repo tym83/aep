@@ -59,7 +59,7 @@ func parseAI(file string, raw []byte) (Entry, error) {
 			return Entry{}, fmt.Errorf("approval must reference a tenant Model")
 		}
 		target = s.Model.Name
-	} else if a.Kind != "APIKey" {
+	} else if a.Kind != "APIKey" && a.Kind != "InferenceEndpoint" {
 		return Entry{}, fmt.Errorf("unsupported AI GitOps kind %s", a.Kind)
 	}
 	return Entry{File: file, Spec: Spec{Target: api.ChangeTarget{Kind: "AI", Name: target, Environment: "prod"}, AI: &a}}, nil
@@ -73,6 +73,48 @@ func planAI(org string, h Entry) (Planned, error) {
 	desired := map[string]any{}
 	op := api.OperationModelApprove
 	switch a.Kind {
+	case "InferenceEndpoint":
+		var spec map[string]any
+		if err := json.Unmarshal(a.Spec, &spec); err != nil {
+			return Planned{}, err
+		}
+		operation := a.Metadata.Annotations["aep.aenix.io/operation"]
+		if operation != "model-promote" && operation != "model-rollback" {
+			return Planned{}, fmt.Errorf("InferenceEndpoint requires model-promote or model-rollback operation annotation")
+		}
+		op = api.ChangeOperation(operation)
+		revision := a.Metadata.Annotations["aep.aenix.io/revision"]
+		revisions, _ := spec["revisions"].([]any)
+		found := false
+		for _, value := range revisions {
+			rev, ok := value.(map[string]any)
+			if !ok {
+				return Planned{}, fmt.Errorf("invalid endpoint revision")
+			}
+			if rev["name"] != revision {
+				continue
+			}
+			if found {
+				return Planned{}, fmt.Errorf("duplicate target revision")
+			}
+			found = true
+			desired = map[string]any{"revision": revision, "digest": rev["digest"], "endpointSpec": spec}
+			if op == api.OperationModelPromote {
+				model, _ := rev["model"].(map[string]any)
+				if model["kind"] != "Model" {
+					return Planned{}, fmt.Errorf("promotion requires a tenant Model")
+				}
+				desired["model"] = model["name"]
+				desired["weight"] = rev["weight"]
+				for _, key := range []string{"evaluation", "safetyEvaluation", "baselineEvaluation"} {
+					desired[key] = a.Metadata.Annotations["aep.aenix.io/"+key]
+				}
+			}
+		}
+		if !found {
+			return Planned{}, fmt.Errorf("selected revision absent from endpoint")
+		}
+
 	case "ModelApproval":
 		var s struct {
 			Model           struct{ Kind, Name string }
