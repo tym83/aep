@@ -676,6 +676,39 @@
                         "description": "Tiers whose tenant namespaces the bridge reads for CMDB inventory; default every tier of the organization."
                       }
                     }
+                  },
+                  "sreAgent": {
+                    "type": "object",
+                    "required": [
+                      "llm",
+                      "secretName"
+                    ],
+                    "properties": {
+                      "secretName": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "reportBackend": {
+                        "type": "string"
+                      },
+                      "llm": {
+                        "type": "object",
+                        "required": [
+                          "baseUrl",
+                          "modelName"
+                        ],
+                        "properties": {
+                          "baseUrl": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "modelName": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        }
+                      }
+                    }
                   }
                 },
                 "x-kubernetes-validations": [

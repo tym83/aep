@@ -16,8 +16,8 @@ spec:
     - name: operator
       expression: {{ printf "request.userInfo.username == 'system:serviceaccount:%s:aep-operator'" .Release.Namespace | quote }}
   validations:
-    - expression: "has(oldObject.metadata.labels) && 'aep.aenix.io/itsm-bridge' in oldObject.metadata.labels && oldObject.metadata.labels['aep.aenix.io/itsm-bridge'] == 'true' && 'aep.aenix.io/organization' in oldObject.metadata.labels"
-      message: The AEP operator deletes only the ITSM bridge namespaces it created.
+    - expression: "has(oldObject.metadata.labels) && (('aep.aenix.io/itsm-bridge' in oldObject.metadata.labels && oldObject.metadata.labels['aep.aenix.io/itsm-bridge'] == 'true') || ('aep.aenix.io/sre-agent' in oldObject.metadata.labels && oldObject.metadata.labels['aep.aenix.io/sre-agent'] == 'true')) && 'aep.aenix.io/organization' in oldObject.metadata.labels"
+      message: The AEP operator deletes only the ITSM bridge or SRE agent namespaces it created.
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

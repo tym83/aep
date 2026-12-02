@@ -130,18 +130,19 @@ func KeycloakClients(o organizationView, opt Options) ([]KeycloakClient, error) 
 		{Client: argo, Enabled: o.argo, GroupsScope: true},
 		{Client: serviceClient(ChangeClientID(o.name), "AEP change controller "+o.name), Enabled: opt.ChangeRelease != ""},
 		{Client: serviceClient(PublisherClientID(o.name), "AEP workload publisher "+o.name), Enabled: o.builds},
+		{Client: serviceClient(SREAgentClientID(o.name), "AEP SRE agent "+o.name), Enabled: o.sreAgent, Audience: "aep-mcp"},
 		{Client: serviceClient(ITSMClientID(o.name), "AEP ITSM bridge "+o.name), Enabled: o.itsm, GroupsScope: true, Audience: opt.ITSMAEPAudience, MemberOf: ITSMGroup(o.name)},
 	}, nil
 }
 
 // organizationView is what KeycloakClients needs from an Organization.
 type organizationView struct {
-	name               string
-	argo, builds, itsm bool
+	name                         string
+	argo, builds, itsm, sreAgent bool
 }
 
 func (s *session) organizationView() organizationView {
-	return organizationView{name: s.o.Name, argo: argoEnabled(s.o), builds: s.o.Spec.VCS != nil, itsm: s.o.Spec.ITSM != nil}
+	return organizationView{name: s.o.Name, argo: argoEnabled(s.o), builds: s.o.Spec.VCS != nil, itsm: s.o.Spec.ITSM != nil, sreAgent: s.o.Spec.SREAgent != nil}
 }
 
 // manageKeycloakClients reports whether the operator administers clients.
@@ -198,6 +199,11 @@ func (s *session) keycloakClients(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		if c.Client.ClientID == SREAgentClientID(s.o.Name) {
+			if err = k.ensureMapper(ctx, live, kcProtocolMapper{Name: "aep-client-id", Protocol: "openid-connect", ProtocolMapper: "oidc-hardcoded-claim-mapper", Config: map[string]string{"claim.name": "client_id", "claim.value": c.Client.ClientID, "jsonType.label": "String", "access.token.claim": "true", "id.token.claim": "false"}}); err != nil {
+				return err
+			}
+		}
 		if c.GroupsScope {
 			if err = k.ensureGroupsClaim(ctx, live); err != nil {
 				return err
@@ -231,7 +237,7 @@ func (s *session) deleteKeycloakClients(ctx context.Context) error {
 	if err != nil {
 		return pending("removing the Keycloak clients: %v", err)
 	}
-	for _, id := range []string{ArgoCDClientID(s.o.Name), ChangeClientID(s.o.Name), PublisherClientID(s.o.Name), ITSMClientID(s.o.Name)} {
+	for _, id := range []string{ArgoCDClientID(s.o.Name), ChangeClientID(s.o.Name), PublisherClientID(s.o.Name), ITSMClientID(s.o.Name), SREAgentClientID(s.o.Name)} {
 		if err = k.deleteOwnedClient(ctx, s.o.Name, id); err != nil {
 			return err
 		}
@@ -268,6 +274,16 @@ func (s *session) clientSecretTarget(ctx context.Context, clientID, secret strin
 			return nil, "", "", nil, err
 		}
 		return c, "aep-system", PublisherStoreSecret, map[string][]byte{"client-id": []byte(clientID), "client-secret": []byte(secret)}, nil
+	case SREAgentClientID(s.o.Name):
+		// The bridge pod reads it from its own namespace, which exists
+		// before the Secret is written; removal never creates it.
+		ns := opt.SREAgentNamespace(s.o.Name)
+		if secret != "" {
+			if _, err := s.ensureSREAgentNamespace(ctx); err != nil {
+				return nil, "", "", nil, err
+			}
+		}
+		return s.r.Management, ns, SREAgentClientSecretName(s.o.Name), map[string][]byte{"client-id": []byte(clientID), "client-secret": []byte(secret), "token-url": []byte(s.sreAgentTokenURL())}, nil
 	case ITSMClientID(s.o.Name):
 		// The bridge pod reads it from its own namespace, which exists
 		// before the Secret is written; removal never creates it.

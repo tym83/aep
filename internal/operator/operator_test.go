@@ -237,7 +237,7 @@ func TestRefuseAdoption(t *testing.T) {
 		t.Fatal(e)
 	}
 	for _, a := range d.Actions() {
-		if a.GetVerb() != "get" {
+		if a.GetVerb() != "get" && a.GetVerb() != "list" {
 			t.Fatal("mutated unowned tenant", a)
 		}
 	}
@@ -302,7 +302,7 @@ func TestDeleteBlockedByComponent(t *testing.T) {
 	o.Annotations = map[string]string{"aep.aenix.io/confirm-delete": "acme"}
 	component := obj(ocAPI, "Component", "acme", "checkout", M{})
 	d := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme(), component)
-	mgmt := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
+	mgmt := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{gvr("networking.k8s.io/v1", "networkpolicies"): "NetworkPolicyList"})
 	s := &session{o: o, r: &Reconciler{Management: &Cluster{Dynamic: mgmt}}, cp: &Cluster{Dynamic: d}}
 	if e := s.delete(context.Background()); e == nil || !strings.Contains(e.Error(), "checkout") {
 		t.Fatal(e)
@@ -314,7 +314,7 @@ func TestDeleteBlockedByComponent(t *testing.T) {
 	}
 	// Without an organization repository, stopping it only reads.
 	for _, a := range mgmt.Actions() {
-		if a.GetVerb() != "get" {
+		if a.GetVerb() != "get" && a.GetVerb() != "list" {
 			t.Fatal("mutation before preflight", a)
 		}
 	}
@@ -328,7 +328,7 @@ func TestDeleteBlockedByProject(t *testing.T) {
 	project := obj(ocAPI, "Project", "acme", "payments", M{})
 	gv := project.GroupVersionKind().GroupVersion()
 	d := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{gv.WithResource("components"): "ComponentList", gv.WithResource("projects"): "ProjectList"}, project)
-	mgmt := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
+	mgmt := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{gvr("networking.k8s.io/v1", "networkpolicies"): "NetworkPolicyList"})
 	s := &session{o: o, r: &Reconciler{Management: &Cluster{Dynamic: mgmt}}, cp: &Cluster{Dynamic: d}}
 	if e := s.delete(context.Background()); e == nil || !strings.Contains(e.Error(), "Project acme/payments") {
 		t.Fatal(e)
@@ -340,7 +340,7 @@ func TestDeleteBlockedByProject(t *testing.T) {
 	}
 	// Without an organization repository, stopping it only reads.
 	for _, a := range mgmt.Actions() {
-		if a.GetVerb() != "get" {
+		if a.GetVerb() != "get" && a.GetVerb() != "list" {
 			t.Fatal("mutation before preflight", a)
 		}
 	}
@@ -391,7 +391,7 @@ func TestEnsureNamespaceLeavesUnownedNamespace(t *testing.T) {
 		t.Fatal("existing chart namespace refused:", e)
 	}
 	for _, a := range d.Actions() {
-		if a.GetVerb() != "get" {
+		if a.GetVerb() != "get" && a.GetVerb() != "list" {
 			t.Fatal("mutated an unowned namespace", a)
 		}
 	}
