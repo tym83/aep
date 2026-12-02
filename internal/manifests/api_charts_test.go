@@ -55,7 +55,7 @@ func TestChangeChartRBAC(t *testing.T) {
 				}
 			} else if doc["kind"] == "ClusterRole" && role.Name == "management-test-ai-controller" {
 				aiRoles++
-				expected := map[string][]string{"apikeys": {"get", "patch"}, "models": {"get"}, "modelapprovals": {"get", "create", "patch"}, "inferenceendpoints": {"get", "patch"}, "evaluations": {"get"}}
+				expected := map[string][]string{"apikeys": {"get", "create", "patch"}, "models": {"get"}, "modelapprovals": {"get", "create", "patch"}, "inferenceendpoints": {"get", "patch"}, "evaluations": {"get"}}
 				if len(role.Rules) != len(expected) {
 					t.Fatal("unexpected AI role rules")
 				}

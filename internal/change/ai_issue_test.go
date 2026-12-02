@@ -1,0 +1,95 @@
+package change
+
+import (
+	"context"
+	"testing"
+
+	api "github.com/tym83/aep/api/v1alpha1"
+	"github.com/tym83/aep/internal/policy"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+)
+
+func issueRequest() *api.ChangeRequest {
+	cr := modelApprovalRequest()
+	cr.Spec.Operation = api.OperationAPIKeyIssue
+	cr.Spec.Target.Name = "app-key"
+	cr.Spec.Desired = rawJSON(`{"owner":"app","project":"payments","component":"chat","allowedModels":["approved"],"budgetMonthly":"10.00","secretNamespace":"dp-payments","secretName":"llm-conn"}`)
+	return cr
+}
+func TestAIKeyIssue(t *testing.T) {
+	ctx := context.Background()
+	cr := issueRequest()
+	scheme := runtime.NewScheme()
+	_ = api.AddToScheme(scheme)
+	org := &api.Organization{ObjectMeta: metav1.ObjectMeta{Name: "acme", UID: "org-uid"}, Spec: api.OrganizationSpec{AI: &api.AISpec{Tiers: map[string]api.AITierSpec{"prod": {TokensMonthly: "10", Models: api.AIModels{Allowed: []string{"approved"}}}}}}}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(org).Build()
+	h := aiKeyIssueHandler{c}
+	var err error
+	cr.Status.Before, err = h.Before(ctx, nil, cr, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cr.Status.Approvals = []api.ChangeApproval{approval(cr.Spec.Requester, []string{GroupApprover("acme")}, DecisionApprove, testNow)}
+	if _, err := h.Apply(ctx, nil, cr); err == nil {
+		t.Fatal("self issuance accepted")
+	}
+	cr.Status.Approvals = []api.ChangeApproval{approval("bob", []string{GroupApprover("acme")}, DecisionApprove, testNow)}
+	result, err := h.Apply(ctx, nil, cr)
+	if err != nil || !result.Pending {
+		t.Fatalf("%+v %v", result, err)
+	}
+	key := aiObject(cr, "APIKey", "app-key")
+	if err := c.Get(ctx, client.ObjectKeyFromObject(key), key); err != nil {
+		t.Fatal(err)
+	}
+	spec := key.Object["spec"].(map[string]any)
+	target := spec["secretTarget"].(map[string]any)
+	if target["cluster"] != "workload" || target["namespace"] != "dp-payments" || target["key"] != "api_key" || key.GetAnnotations()["ai.aenix.io/managed-by"] != "gitops" {
+		t.Fatal("incorrect key declaration")
+	}
+	if _, has := key.Object["data"]; has {
+		t.Fatal("key material in declaration")
+	}
+	key.Object["status"] = map[string]any{"phase": "Active", "observedGeneration": int64(0)}
+	if err := c.Update(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	result, err = h.Apply(ctx, nil, cr)
+	if err != nil || !result.Executed {
+		t.Fatalf("%+v %v", result, err)
+	}
+	tier := org.Spec.AI.Tiers["prod"]
+	tier.TokensMonthly = "9"
+	org.Spec.AI.Tiers["prod"] = tier
+	if err := c.Get(ctx, client.ObjectKey{Name: "acme"}, org); err != nil {
+		t.Fatal(err)
+	}
+	org.Spec.AI.Tiers["prod"] = tier
+	if err := c.Update(ctx, org); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Apply(ctx, nil, cr); err == nil {
+		t.Fatal("policy decrease ignored")
+	}
+}
+func TestAIKeyIssueValidation(t *testing.T) {
+	cr := issueRequest()
+	if err := ValidateSpec(cr.Spec, testNow); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := StandardEligible(cr.Spec, nil, policy.Default()); ok {
+		t.Fatal("issuance cannot be standard")
+	}
+	cr.Spec.Desired = rawJSON(`{"owner":"app","project":"p","component":"c","allowedModels":["*"],"budgetMonthly":"1","secretNamespace":"dp-p","secretName":"key"}`)
+	if err := ValidateSpec(cr.Spec, testNow); err == nil {
+		t.Fatal("wildcard model admitted")
+	}
+	cr = issueRequest()
+	cr.Spec.Model = api.ModelEmergency
+	if err := ValidateSpec(cr.Spec, testNow); err == nil {
+		t.Fatal("emergency issuance admitted")
+	}
+}

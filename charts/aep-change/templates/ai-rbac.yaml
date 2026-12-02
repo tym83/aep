@@ -6,7 +6,7 @@ metadata:
 rules:
   - apiGroups: [ai.aenix.io]
     resources: [apikeys]
-    verbs: [get, patch]
+    verbs: [get, create, patch]
   - apiGroups: [ai.aenix.io]
     resources: [models]
     verbs: [get]

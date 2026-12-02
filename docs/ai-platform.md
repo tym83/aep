@@ -219,3 +219,12 @@ Organization teardown waits for bootstrap's enrollment finalizers before
 removing workload-cluster credentials. Retained Bucket/Qdrant apps and AI keys
 without a current Expired status block tenant deletion, even after their claims
 are gone. Revoke AI keys through ChangeRequests before deleting the organization.
+
+`apikey-issue` requires normal organization-approver approval. Desired fields
+are `owner`, `project`, `component`, nonempty explicit `allowedModels`, decimal
+`budgetMonthly`, `secretNamespace` (`dp-*`), `secretName`, and optional `aisystem`.
+The handler confines the key to the organization's selected tier, checks the
+model allowlist and token budget, and snapshots organization AI policy. It
+creates a GitOps APIKey with workload secretTarget/key `api_key` and waits for
+current Active status. It never reads or returns material. Model/provider trust
+restrictions still depend on the gateway policy integration noted above.
