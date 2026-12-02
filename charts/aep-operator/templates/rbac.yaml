@@ -99,6 +99,9 @@ rules:
   {{- with $ca.changeRelease }}
   {{- $bindable = append $bindable (printf "%s-%s-org-api" $ca.changeNamespace .) }}
   {{- $bindable = append $bindable (printf "%s-%s-org-controller" $ca.changeNamespace .) }}
+  {{- if $ca.changeGitOps }}
+  {{- $bindable = append $bindable (printf "%s-%s-org-gitops" $ca.changeNamespace .) }}
+  {{- end }}
   {{- end }}
   {{- with $ca.mcpRelease }}
   {{- $bindable = append $bindable (printf "%s-%s-tenant" $ca.mcpNamespace .) }}

@@ -50,3 +50,15 @@ func TestComponentAccessClusterRoles(t *testing.T) {
 		t.Fatal("disabled component access still bound")
 	}
 }
+
+// With the merge-request source enabled the operator binds its ClusterRole
+// too; without the bind permission RBAC refuses the RoleBinding.
+func TestComponentAccessGitOpsClusterRole(t *testing.T) {
+	out, err := render(t, "aep-operator", "aepcpKubeconfigSecret=cp/access", "componentAccess.change.release=test", "componentAccess.change.serviceAccountNamespace=default", "componentAccess.change.gitops=true", "componentAccess.mcp.release=")
+	if err != nil {
+		t.Fatal(out, err)
+	}
+	if !strings.Contains(out, `resourceNames: ["default-test-org-api","default-test-org-controller","default-test-org-gitops"]`) {
+		t.Fatal("aep-operator cannot bind the gitops source ClusterRole")
+	}
+}

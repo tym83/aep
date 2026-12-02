@@ -561,3 +561,20 @@ func TestChangeChartWithoutGitOpsValues(t *testing.T) {
 		t.Fatal("gitops source rendered without gitops values")
 	}
 }
+
+// Enabling the merge-request source on a release whose reused values predate
+// the gitops section sets only the required keys; the rest take defaults.
+func TestChangeChartGitOpsDefaultsOnReusedValues(t *testing.T) {
+	out, err := render(t, "aep-change", append(changeValues, "gitops.identityMapping=null", "gitops.resync=null", "gitops.keycloak.clientId=null", "gitops.enabled=true", "gitops.keycloak.url=https://id.invalid", "gitops.keycloak.realm=aep", "gitops.keycloak.clientSecret=kc")...)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if strings.Contains(out, "nil") {
+		t.Fatal("gitops source rendered a nil value")
+	}
+	for _, want := range []string{`"--identity-mapping=username"`, `"--resync=5m"`, `"--keycloak-client-id=aep-change-gitops"`} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("gitops source lacks %s", want)
+		}
+	}
+}

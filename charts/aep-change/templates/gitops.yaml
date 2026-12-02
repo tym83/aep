@@ -35,12 +35,12 @@ spec:
           args:
             - {{ printf "--org-namespace-template=%s" .Values.orgNamespaceTemplate | quote }}
             - --listen=:8090
-            - {{ printf "--identity-mapping=%s" $g.identityMapping | quote }}
-            - {{ printf "--resync=%s" $g.resync | quote }}
+            - {{ printf "--identity-mapping=%s" ($g.identityMapping | default "username") | quote }}
+            - {{ printf "--resync=%s" ($g.resync | default "5m") | quote }}
             - {{ printf "--lookback=%s" ($g.lookback | default .Values.controller.approvalTTL) | quote }}
             - {{ printf "--keycloak-url=%s" (required "gitops.keycloak.url is required" $g.keycloak.url) | quote }}
             - {{ printf "--keycloak-realm=%s" (required "gitops.keycloak.realm is required" $g.keycloak.realm) | quote }}
-            - {{ printf "--keycloak-client-id=%s" $g.keycloak.clientId | quote }}
+            - {{ printf "--keycloak-client-id=%s" (dig "clientId" "aep-change-gitops" ($g.keycloak | default dict)) | quote }}
             - --keycloak-client-secret-file=/etc/aep/keycloak/client-secret
           {{- if .Values.caBundleConfigMap }}
           env:
