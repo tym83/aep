@@ -224,3 +224,55 @@ func TestInstallationTokenCacheAndReadPermissions(t *testing.T) {
 		t.Fatal("admin token shared read cache", calls)
 	}
 }
+
+func TestMergeWebhookRegistersMergeEventsOnly(t *testing.T) {
+	for _, provider := range []string{"gitlab", "github"} {
+		t.Run(provider, func(t *testing.T) {
+			var created map[string]any
+			c := fakeClient(t, provider, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == "GET" {
+					// An existing push hook on another URL stays untouched.
+					fmt.Fprint(w, `[{"id":9,"url":"https://cp.example/autobuild","push_events":true,"config":{"url":"https://cp.example/autobuild"}}]`)
+					return
+				}
+				if r.Method != "POST" {
+					t.Errorf("unexpected %s", r.Method)
+				}
+				_ = json.NewDecoder(r.Body).Decode(&created)
+				w.WriteHeader(201)
+			})
+			if e := c.EnsureMergeWebhook(context.Background(), "acme/openchoreo", "https://change.example/v1/vcs-events/acme", "s"); e != nil {
+				t.Fatal(e)
+			}
+			if provider == "gitlab" && (created["merge_requests_events"] != true || created["push_events"] != false) {
+				t.Fatalf("hook %v", created)
+			}
+			if provider == "github" && fmt.Sprint(created["events"]) != "[pull_request]" {
+				t.Fatalf("hook %v", created)
+			}
+		})
+	}
+}
+
+func TestReviewTokenAddsPullRequestRead(t *testing.T) {
+	key, e := rsa.GenerateKey(rand.Reader, 2048)
+	if e != nil {
+		t.Fatal(e)
+	}
+	private := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	var permissions map[string]any
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		permissions, _ = body["permissions"].(map[string]any)
+		fmt.Fprintf(w, `{"token":"t","expires_at":%q}`, time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
+	}))
+	defer server.Close()
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	if _, e := GitHubAppReview(context.Background(), server.URL, "123", "77", private, ca); e != nil {
+		t.Fatal(e)
+	}
+	if len(permissions) != 2 || permissions["contents"] != "read" || permissions["pull_requests"] != "read" {
+		t.Fatalf("permissions %v", permissions)
+	}
+}
