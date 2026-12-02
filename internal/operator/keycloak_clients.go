@@ -259,7 +259,9 @@ func (s *session) storeClientSecret(ctx context.Context, clientID, secret string
 	case apierrors.IsNotFound(err):
 	case err != nil:
 		return err
-	case live.GetLabels()[OwnerLabel] == "" && !organizationOwner(s.o).foreign(live.GetLabels()):
+	// Hand-made input Secrets carry the organization name in the owner
+	// label (the input contract); the operator's own objects carry its UID.
+	case (live.GetLabels()[OwnerLabel] == "" || live.GetLabels()[OwnerLabel] == s.o.Name) && !organizationOwner(s.o).foreign(live.GetLabels()):
 		labels := live.GetLabels()
 		if labels == nil {
 			labels = map[string]string{}

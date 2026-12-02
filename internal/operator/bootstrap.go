@@ -60,10 +60,11 @@ func roleScopes(org string) map[string][]any {
 		ExternalSecretsNamespace: {rule("", []string{"serviceaccounts"}, []string{"create"}),
 			M{"apiGroups": []any{""}, "resources": []any{"serviceaccounts"}, "resourceNames": []any{SecretStoreAccount}, "verbs": []any{"get", "patch"}}},
 		"aep-system": {M{"apiGroups": []any{""}, "resources": []any{"serviceaccounts/token"}, "resourceNames": []any{"aep-bridge", "aep-operator"}, "verbs": []any{"create"}},
-			// Build credentials for the workflow plane's local secret store and
-			// the registry pull credential that Kyverno clones into environments.
+			// Build and publisher credentials for the workflow plane's local
+			// secret store and the registry pull credential that Kyverno clones
+			// into environments.
 			rule("", []string{"secrets"}, []string{"create"}),
-			M{"apiGroups": []any{""}, "resources": []any{"secrets"}, "resourceNames": []any{buildSecretName(org), RegistryPullSecret}, "verbs": []any{"get", "patch", "delete"}}},
+			M{"apiGroups": []any{""}, "resources": []any{"secrets"}, "resourceNames": []any{buildSecretName(org), RegistryPullSecret, PublisherStoreSecret}, "verbs": []any{"get", "patch", "delete"}}},
 	}
 }
 

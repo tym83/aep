@@ -188,6 +188,8 @@ func TestKeycloakClientsAdoptHandMade(t *testing.T) {
 	s := keycloakClientSession(t, f)
 	ctx := context.Background()
 	hand := secretObject("aep-system", "argocd-acme-oidc", map[string][]byte{"clientSecret": []byte("hand-made"), "rootCA": []byte("CA")})
+	// The input contract labels hand-made Secrets with the organization name.
+	hand.SetLabels(map[string]string{OwnerLabel: "acme"})
 	if _, err := s.r.Management.resource("v1", "secrets", "aep-system").Create(ctx, hand, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
