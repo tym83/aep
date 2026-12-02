@@ -153,6 +153,7 @@ func run() error {
 	receiver := audit.Receiver{Spool: s, Credentials: sources, DeadLetters: deadLetters}
 	mux.Handle("/kubernetes", receiver)
 	mux.Handle("/openchoreo", receiver)
+	mux.Handle("/cozyai", receiver)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
 	mux.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
 		p := s.Pending()
