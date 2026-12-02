@@ -20,6 +20,19 @@ const costs = createRouteRef();
 export default createFrontendPlugin({
   pluginId: 'aep',
   extensions: [
+    ...(['models', 'endpoints', 'keys', 'systems', 'evaluations'] as const).map(resource =>
+      PageBlueprint.make({
+        name: `ai-${resource}`,
+        params: {
+          path: `/aep/ai/${resource}`,
+          title: `AI ${resource}`,
+          icon: <StorageIcon />,
+          noHeader: true,
+          routeRef: createRouteRef(),
+          loader: () => import('./components').then(m => compatWrapper(<m.AIPage resource={resource} />)),
+        },
+      }),
+    ),
     EntityCardBlueprint.make({
       name: 'delivery-links',
       params: {

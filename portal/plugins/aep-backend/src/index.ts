@@ -26,6 +26,7 @@ export default createBackendPlugin({
           createRouter({
             readApiUrl: config.getString('aep.readApiUrl'),
             changeApiUrl: config.getString('aep.changeApiUrl'),
+            aiApiUrl: config.getOptionalString('aep.aiApiUrl'),
           }),
         );
       },

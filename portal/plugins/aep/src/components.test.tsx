@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { TestApiProvider, renderInTestApp } from '@backstage/test-utils';
 import { aepApiRef, Service, serviceState } from './api';
 import {
+  AIPage,
   IntegrationLinks,
   RequestChange,
   ServiceSummary,
@@ -325,4 +326,17 @@ test('delivery links accept HTTPS and reject credentials and script URLs', () =>
     />,
   );
   expect(screen.queryByRole('link')).not.toBeInTheDocument();
+});
+
+
+it('shows AI key status without material and reads the selected organization', async () => {
+  const api = {
+    session: jest.fn().mockResolvedValue({username: 'dev', organizations: [{name:'acme', roles:['developer']}]}),
+    ai: jest.fn().mockResolvedValue({items:[{metadata:{name:'app-key'}, status:{phase:'Active'}, key:'secret-material'}]}),
+  };
+  await renderInTestApp(<TestApiProvider apis={[[aepApiRef, api]]}><AIPage resource="keys" /></TestApiProvider>);
+  expect(await screen.findByText('app-key')).toBeInTheDocument();
+  expect(screen.getByText('Active')).toBeInTheDocument();
+  expect(screen.queryByText('secret-material')).not.toBeInTheDocument();
+  expect(api.ai).toHaveBeenCalledWith('acme', 'keys', 'nonprod');
 });

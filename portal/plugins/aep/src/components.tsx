@@ -14,6 +14,8 @@ import {
 } from '@material-ui/core';
 import {
   aepApiRef,
+  AIItem,
+  AIResource,
   ComplianceTier,
   Change,
   Cost,
@@ -851,4 +853,40 @@ export function EntityIntegrationCard() {
       repositoryUrl={member ? repo ?? member.repositoryUrl : undefined}
     />
   );
+}
+
+
+export function AIPage({ resource }: { resource: AIResource }) {
+  const api = useApi(aepApiRef);
+  const ctx = useSession();
+  const [tier, setTier] = useState('nonprod');
+  const [items, setItems] = useState<AIItem[]>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    setItems(undefined);
+    setError('');
+    if (ctx.org) api.ai(ctx.org, resource, tier).then(result => {
+      if (active) setItems(result.items);
+    }).catch(e => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [api, ctx.org, resource, tier]);
+  return <Page themeId="tool">
+    <Header title={`AI ${resource}`} />
+    <Content>
+      <OrgSelect session={ctx.session} org={ctx.org} onChange={ctx.setOrg} />
+      <TextField select label="Tier" value={tier} onChange={e => setTier(e.target.value)}>
+        <MenuItem value="nonprod">Non-production</MenuItem>
+        <MenuItem value="prod">Production</MenuItem>
+      </TextField>
+      <ErrorMessage error={ctx.error || error} />
+      {tier === 'prod' && <Typography>Production changes require an approved change request.</Typography>}
+      {resource === 'keys' && <Typography>Key material is never displayed.</Typography>}
+      {items?.length === 0 && <Typography>No {resource} found.</Typography>}
+      {items === undefined && !error && ctx.org && <Typography>Loading…</Typography>}
+      {items?.map(item => <InfoCard key={item.metadata.name} title={item.metadata.name}>
+        <Typography>{item.status?.phase ?? item.status?.state ?? 'Pending'}</Typography>
+      </InfoCard>)}
+    </Content>
+  </Page>;
 }
