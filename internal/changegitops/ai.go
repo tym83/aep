@@ -190,14 +190,14 @@ func planAI(org string, h Entry) (Planned, error) {
 		if operation != "" && operation != "apikey-issue" {
 			return Planned{}, fmt.Errorf("unsupported APIKey operation")
 		}
-		if s.ExpiresAt != "" {
-			return Planned{}, fmt.Errorf("apikey-issue does not support an expiry constraint")
-		}
 		if s.Owner.Kind != "service" || s.Budget.Period != "month" || s.SecretTarget.Cluster != "workload" || s.SecretTarget.Key != "api_key" {
 			return Planned{}, fmt.Errorf("APIKey requires service owner, monthly budget and workload api_key target")
 		}
 		op = api.OperationAPIKeyIssue
 		desired = map[string]any{"owner": s.Owner.Name, "project": s.Project, "component": s.Component, "allowedModels": s.AllowedModels, "budgetMonthly": s.Budget.Amount, "secretNamespace": s.SecretTarget.Namespace, "secretName": s.SecretTarget.Name}
+		if s.ExpiresAt != "" {
+			desired["expiresAt"] = s.ExpiresAt
+		}
 		if s.AISystem != "" {
 			desired["aisystem"] = s.AISystem
 		}

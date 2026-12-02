@@ -252,3 +252,20 @@ spec:
 		t.Fatal(d)
 	}
 }
+
+func TestAIGitOpsKeyExpiry(t *testing.T) {
+	document := aiKeyDeclaration + "  expiresAt: \"2099-01-01T00:00:00Z\"\n"
+	planned, skipped, err := Plan(testOrg(), []FileVersions{{Path: "production/ai/key.yaml", Head: []byte(document), Merged: []byte(document)}})
+	if err != nil || len(skipped) != 0 || len(planned) != 1 {
+		t.Fatalf("%v %v %v", planned, skipped, err)
+	}
+	desired, err := change.DesiredMap(planned[0].Spec)
+	if err != nil || desired["expiresAt"] != "2099-01-01T00:00:00Z" {
+		t.Fatalf("expiry lost: %v %v", desired, err)
+	}
+	merged := strings.ReplaceAll(document, "2099-01-01", "2100-01-01")
+	planned, skipped, err = Plan(testOrg(), []FileVersions{{Path: "production/ai/key.yaml", Head: []byte(document), Merged: []byte(merged)}})
+	if err != nil || len(planned) != 0 || len(skipped) != 1 {
+		t.Fatalf("expiry change bypassed review: %v %v %v", planned, skipped, err)
+	}
+}

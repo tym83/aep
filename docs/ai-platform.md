@@ -348,3 +348,10 @@ and security. Self-approval, service accounts and system decisions cannot satisf
 these requirements. These two operations still return `NotImplemented`: the
 upstream policy and temporary access resource/consumer contracts are missing.
 Their payload schema and execution are not yet available; approval grants no access.
+
+APIKey issuance and production GitOps imports support optional `spec.expiresAt`
+(`desired.expiresAt` for a direct ChangeRequest). Use a future RFC3339 timestamp
+with whole-second precision. The handler preserves the deadline, normalizes it
+to UTC, and checks it again before issuance. A deadline that passes while the
+request waits for approval prevents key creation; it never becomes an unlimited
+key. The reviewed Git declaration includes this deadline in merge comparison.

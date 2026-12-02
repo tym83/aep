@@ -2,7 +2,9 @@ package change
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
+	"time"
 
 	api "github.com/tym83/aep/api/v1alpha1"
 	"github.com/tym83/aep/internal/policy"
@@ -22,6 +24,9 @@ func issueRequest() *api.ChangeRequest {
 func TestAIKeyIssue(t *testing.T) {
 	ctx := context.Background()
 	cr := issueRequest()
+	desired, _ := DesiredMap(cr.Spec)
+	desired["expiresAt"] = "2099-01-01T03:00:00+03:00"
+	cr.Spec.Desired.Raw, _ = json.Marshal(desired)
 	scheme := runtime.NewScheme()
 	_ = api.AddToScheme(scheme)
 	org := &api.Organization{ObjectMeta: metav1.ObjectMeta{Name: "acme", UID: "org-uid"}, Spec: api.OrganizationSpec{AI: &api.AISpec{Tiers: map[string]api.AITierSpec{"prod": {TokensMonthly: "10", Models: api.AIModels{Allowed: []string{"approved"}}}}}}}
@@ -47,6 +52,9 @@ func TestAIKeyIssue(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := key.Object["spec"].(map[string]any)
+	if spec["expiresAt"] != "2099-01-01T00:00:00Z" {
+		t.Fatal("expiry was dropped or not normalized", spec)
+	}
 	target := spec["secretTarget"].(map[string]any)
 	if target["cluster"] != "workload" || target["namespace"] != "dp-payments" || target["key"] != "api_key" || key.GetAnnotations()["ai.aenix.io/managed-by"] != "gitops" {
 		t.Fatal("incorrect key declaration")
@@ -92,5 +100,45 @@ func TestAIKeyIssueValidation(t *testing.T) {
 	cr.Spec.Model = api.ModelEmergency
 	if err := ValidateSpec(cr.Spec, testNow); err == nil {
 		t.Fatal("emergency issuance admitted")
+	}
+}
+
+func TestAIKeyIssueExpiryValidation(t *testing.T) {
+	for _, value := range []any{"", "tomorrow", 42, nil, testNow.Format(time.RFC3339), testNow.Add(-time.Second).Format(time.RFC3339), "2099-01-01T00:00:00.5Z"} {
+		cr := issueRequest()
+		d, _ := DesiredMap(cr.Spec)
+		d["expiresAt"] = value
+		cr.Spec.Desired.Raw, _ = json.Marshal(d)
+		if err := ValidateSpec(cr.Spec, testNow); err == nil {
+			t.Fatalf("accepted expiry %v", value)
+		}
+	}
+}
+
+func TestAIKeyIssueExpiresDuringApproval(t *testing.T) {
+	ctx := context.Background()
+	cr := issueRequest()
+	now := time.Now().UTC().Truncate(time.Second)
+	d, _ := DesiredMap(cr.Spec)
+	d["expiresAt"] = now.Add(-time.Minute).Format(time.RFC3339)
+	cr.Spec.Desired.Raw, _ = json.Marshal(d)
+	scheme := runtime.NewScheme()
+	_ = api.AddToScheme(scheme)
+	org := &api.Organization{ObjectMeta: metav1.ObjectMeta{Name: "acme", UID: "org-uid"}, Spec: api.OrganizationSpec{AI: &api.AISpec{Tiers: map[string]api.AITierSpec{"prod": {TokensMonthly: "10"}}}}}
+	org.Status.Conditions = []metav1.Condition{{Type: "AIReady", Status: metav1.ConditionTrue}}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(org).Build()
+	h := aiKeyIssueHandler{c}
+	var err error
+	cr.Status.Before, err = h.Before(ctx, nil, cr, now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cr.Status.Approvals = []api.ChangeApproval{approval("bob", []string{GroupApprover("acme")}, DecisionApprove, testNow)}
+	if _, err := h.Apply(ctx, nil, cr); err == nil {
+		t.Fatal("issued expired key")
+	}
+	key := aiObject(cr, "APIKey", cr.Spec.Target.Name)
+	if err := c.Get(ctx, client.ObjectKeyFromObject(key), key); err == nil {
+		t.Fatal("expired key created")
 	}
 }

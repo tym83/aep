@@ -20,7 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-func requireAPIKeyIssue(s api.ChangeRequestSpec, d map[string]any, _ time.Time) error {
+func requireAPIKeyIssue(s api.ChangeRequestSpec, d map[string]any, now time.Time) error {
 	if s.Model != api.ModelNormal {
 		return fmt.Errorf("apikey-issue requires normal human approval")
 	}
@@ -28,7 +28,7 @@ func requireAPIKeyIssue(s api.ChangeRequestSpec, d map[string]any, _ time.Time) 
 		return fmt.Errorf("AI key tier must be prod or nonprod")
 	}
 	for k := range d {
-		if !slices.Contains([]string{"owner", "project", "component", "aisystem", "allowedModels", "budgetMonthly", "secretNamespace", "secretName"}, k) {
+		if !slices.Contains([]string{"owner", "project", "component", "aisystem", "allowedModels", "budgetMonthly", "secretNamespace", "secretName", "expiresAt"}, k) {
 			return fmt.Errorf("unknown apikey-issue field %s", k)
 		}
 	}
@@ -45,6 +45,13 @@ func requireAPIKeyIssue(s api.ChangeRequestSpec, d map[string]any, _ time.Time) 
 		s, ok := v.(string)
 		if !ok || len(validation.IsDNS1123Subdomain(s)) > 0 {
 			return fmt.Errorf("invalid aisystem")
+		}
+	}
+	if value, exists := d["expiresAt"]; exists {
+		raw, ok := value.(string)
+		expiry, err := time.Parse(time.RFC3339, raw)
+		if !ok || err != nil || !expiry.After(now) || expiry.Nanosecond() != 0 {
+			return fmt.Errorf("expiresAt must be a future RFC3339 timestamp with whole-second precision")
 		}
 	}
 	amount, ok := d["budgetMonthly"].(string)
@@ -68,7 +75,7 @@ func requireAPIKeyIssue(s api.ChangeRequestSpec, d map[string]any, _ time.Time) 
 
 type aiKeyIssueHandler struct{ client client.Client }
 
-func (h aiKeyIssueHandler) policy(ctx context.Context, cr *api.ChangeRequest) (*api.Organization, api.AITierSpec, error) {
+func (h aiKeyIssueHandler) policy(ctx context.Context, cr *api.ChangeRequest, now time.Time) (*api.Organization, api.AITierSpec, error) {
 	if h.client == nil {
 		return nil, api.AITierSpec{}, fmt.Errorf("AI handler requires a management client")
 	}
@@ -76,7 +83,7 @@ func (h aiKeyIssueHandler) policy(ctx context.Context, cr *api.ChangeRequest) (*
 	if err != nil {
 		return nil, api.AITierSpec{}, err
 	}
-	if err := requireAPIKeyIssue(cr.Spec, d, time.Now()); err != nil {
+	if err := requireAPIKeyIssue(cr.Spec, d, now); err != nil {
 		return nil, api.AITierSpec{}, err
 	}
 	o := &api.Organization{}
@@ -105,7 +112,7 @@ func (h aiKeyIssueHandler) policy(ctx context.Context, cr *api.ChangeRequest) (*
 	return o, tier, nil
 }
 func (h aiKeyIssueHandler) Before(ctx context.Context, _ *ocapi.Client, cr *api.ChangeRequest, now time.Time) ([]api.BindingSnapshot, error) {
-	o, _, err := h.policy(ctx, cr)
+	o, _, err := h.policy(ctx, cr, now)
 	if err != nil {
 		return nil, err
 	}
@@ -143,6 +150,10 @@ func (h aiKeyIssueHandler) Apply(ctx context.Context, _ *ocapi.Client, cr *api.C
 	u.Object["spec"] = map[string]any{"owner": map[string]any{"kind": "service", "name": d["owner"]}, "project": d["project"], "component": d["component"], "allowedModels": d["allowedModels"], "budget": map[string]any{"amount": d["budgetMonthly"], "period": "month"}, "secretTarget": map[string]any{"cluster": "workload", "namespace": d["secretNamespace"], "name": d["secretName"], "key": "api_key"}}
 	if system, ok := d["aisystem"]; ok {
 		u.Object["spec"].(map[string]any)["aisystem"] = system
+	}
+	if value, ok := d["expiresAt"].(string); ok {
+		expiry, _ := time.Parse(time.RFC3339, value)
+		u.Object["spec"].(map[string]any)["expiresAt"] = expiry.UTC().Format(time.RFC3339)
 	}
 	u.SetAnnotations(map[string]string{"ai.aenix.io/managed-by": "gitops", "aep.aenix.io/change-uid": string(cr.UID)})
 	old := u.DeepCopy()
