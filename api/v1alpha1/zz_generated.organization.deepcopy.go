@@ -1,6 +1,7 @@
 package v1alpha1
 
 import (
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 )
@@ -19,6 +20,9 @@ func (in *Organization) DeepCopyInto(out *Organization) {
 	if in.Spec.GitOps != nil {
 		g := *in.Spec.GitOps
 		out.Spec.GitOps = &g
+	}
+	if in.Spec.ITSM != nil {
+		out.Spec.ITSM = in.Spec.ITSM.DeepCopy()
 	}
 	if in.Spec.Policy.RegistryPullSecretRef != nil {
 		ref := *in.Spec.Policy.RegistryPullSecretRef
@@ -57,6 +61,24 @@ func (in *Organization) DeepCopyInto(out *Organization) {
 	for k, v := range in.Status.ControlPlaneReadySince {
 		out.Status.ControlPlaneReadySince[k] = v
 	}
+}
+func (in *ITSMSpec) DeepCopyInto(out *ITSMSpec) {
+	*out = *in
+	if in.Config != nil {
+		out.Config = make(map[string]apiextensionsv1.JSON, len(in.Config))
+		for k, v := range in.Config {
+			out.Config[k] = apiextensionsv1.JSON{Raw: append([]byte(nil), v.Raw...)}
+		}
+	}
+	out.Tiers = append([]string(nil), in.Tiers...)
+}
+func (in *ITSMSpec) DeepCopy() *ITSMSpec {
+	if in == nil {
+		return nil
+	}
+	out := new(ITSMSpec)
+	in.DeepCopyInto(out)
+	return out
 }
 func (in *Organization) DeepCopy() *Organization {
 	if in == nil {

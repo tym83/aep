@@ -2,8 +2,8 @@
 
 The platform repository lets a Git repository, read by Flux on the Cozystack
 management cluster, run AEP: the operator and its components, ControlPlanes,
-Organizations, RateCards, external cluster assignments and the ITSM bridges are
-objects in Git, and a merge into the protected branch is how they change. The
+Organizations (with their ITSM bridges), RateCards and external cluster
+assignments are objects in Git, and a merge into the protected branch is how they change. The
 portal and the change service keep working beside it; they write the same
 objects through their own approval paths. An
 [organization repository](#organization-repository) does the same for the
@@ -30,7 +30,6 @@ control-planes/            ControlPlane objects
 rate-cards/                RateCard objects
 organizations/             Organization objects
 fleet/                     ExternalCluster objects with source GitOps
-itsm/                      one ITSM bridge HelmRelease per organization
 CODEOWNERS                 review rules that make a merge an approval
 ```
 
@@ -53,7 +52,6 @@ directory and orders them with `dependsOn`:
 | `aep-rate-cards` | operator | |
 | `aep-organizations` | control planes, rate cards, components | never pruned |
 | `aep-fleet` | organizations | runs as `aep-fleet-gitops` |
-| `aep-itsm` | organizations | waits for the releases |
 
 The custom resources are applied without waiting for their readiness: the
 operator already orders its own work, and an Organization waits with reason
@@ -95,7 +93,8 @@ The operator and the bridges read Secrets that nobody but an administrator
 can provide: the Keycloak account of the operator, the portal client of a
 ControlPlane, the VCS tokens of each Organization (labelled
 `aep.aenix.io/organization=<org>`, see [vcs.md](vcs.md)) and the ITSM bridge
-credentials. The repository holds them in one of two ways; neither puts a
+credentials: the vendor credentials and inbound HMAC keys in the bridge
+namespace that `spec.itsm.credentialsSecret` names. The repository holds them in one of two ways; neither puts a
 secret value into Git in clear text, and the example files hold only
 `REPLACE_WITH_` placeholders.
 
@@ -123,8 +122,30 @@ Cozystack management cluster does not ship ESO; installing it there is a
 platform decision outside AEP.
 
 Secrets the operator writes itself stay out of Git: with
-`keycloak.manageClients` it creates the per-organization change, Argo CD and
-publisher client credentials (see [operator.md](operator.md#keycloak-clients)).
+`keycloak.manageClients` it creates the per-organization change, Argo CD,
+publisher and ITSM client credentials (see
+[operator.md](operator.md#keycloak-clients)).
+
+## ITSM bridges
+
+The platform repository needs no HelmRelease for an organization's ITSM
+bridge. The Organization carries `spec.itsm` (adapter, vendor URL, the name of
+the credentials Secret and the adapter keys), and the operator creates the
+namespace `itsm-<org>`, the Keycloak client `aep-itsm-<org>` and the Flux
+HelmRelease `itsm` that installs the bridge (see
+[ITSM bridge](operator.md#itsm-bridge)). The repository keeps only the
+credentials Secret in `secrets/`, without `AEP_CLIENT_SECRET`, which the
+operator provides. `clusters/management/namespaces.yaml` declares the bridge
+namespace, so the Secret can be applied before the operator runs; the operator
+uses an existing namespace without adopting it. The operator values
+`itsm.aepUrl` and `itsm.confirmationUrl` (and `itsm.aepAudience` when the change
+service checks an audience) are set once in `operator/helmrelease.yaml`.
+
+An installation that kept bridge HelmReleases in an `itsm/` directory moves to
+`spec.itsm` in one merge request: remove the HelmRelease and its Kustomization,
+which uninstalls that release, and add `spec.itsm` to the Organization. A
+bridge installed by hand as release `itsm` in `itsm-<org>` is taken over in
+place instead.
 
 ## External clusters from Git
 
@@ -655,7 +676,7 @@ does not apply to them. Rolling back is reverting the merge.
 - The Git deploy credentials and the SOPS private key, which Flux needs
   before it can read anything else.
 - DNS, the IdP realm, its federation and the clients the operator does not
-  manage, including the portal, CLI and ITSM (`aep-itsm-<org>`) clients (see
+  manage, including the portal and CLI clients (see
   [known gaps](known-gaps.md)).
 - Staging the fleet charts into the PVC named by `fleet.chartsPVC`
   ([fleet.md](fleet.md#delivery-and-network)) and joining each external

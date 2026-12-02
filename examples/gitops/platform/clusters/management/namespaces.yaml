@@ -4,6 +4,8 @@ kind: Namespace
 metadata:
   name: aep-system
 ---
+# ITSM bridge namespace of acme: its credentials Secret is applied before the
+# operator runs the bridge there (docs/operator.md#itsm-bridge).
 apiVersion: v1
 kind: Namespace
 metadata:

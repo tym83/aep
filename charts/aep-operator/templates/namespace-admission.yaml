@@ -1,0 +1,28 @@
+# The operator deletes a namespace only when it created it for an ITSM bridge
+# (label aep.aenix.io/itsm-bridge): RBAC cannot narrow delete by label.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: aep-operator-namespace-deletion
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [DELETE]
+        resources: [namespaces]
+  matchConditions:
+    - name: operator
+      expression: {{ printf "request.userInfo.username == 'system:serviceaccount:%s:aep-operator'" .Release.Namespace | quote }}
+  validations:
+    - expression: "has(oldObject.metadata.labels) && 'aep.aenix.io/itsm-bridge' in oldObject.metadata.labels && oldObject.metadata.labels['aep.aenix.io/itsm-bridge'] == 'true' && 'aep.aenix.io/organization' in oldObject.metadata.labels"
+      message: The AEP operator deletes only the ITSM bridge namespaces it created.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: aep-operator-namespace-deletion
+spec:
+  policyName: aep-operator-namespace-deletion
+  validationActions: [Deny]

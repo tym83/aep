@@ -85,6 +85,11 @@ type KeycloakClient struct {
 	// GroupsScope gives the client the realm client scope "groups", which
 	// Argo CD requests, and through it the groups claim.
 	GroupsScope bool
+	// Audience, when set, is added to the client's access tokens with an
+	// audience mapper.
+	Audience string
+	// MemberOf names a realm group the client's service account joins.
+	MemberOf string
 }
 
 // serviceClient is a confidential client that only obtains tokens with the
@@ -106,7 +111,11 @@ func PublisherClientID(org string) string { return "aep-" + org + "-publisher" }
 //   - aep-change-<org>, the change controller's OpenChoreo client, with the
 //     change service configured;
 //   - aep-<org>-publisher, the build workflow's OpenChoreo client, for
-//     organizations with a corporate VCS (the build organizations).
+//     organizations with a corporate VCS (the build organizations);
+//   - aep-itsm-<org>, the ITSM bridge's change service client, with
+//     spec.itsm. The change service reads the groups claim: its service
+//     account joins aep-<org>-itsm, which lets it read the organization's
+//     changes and add notes, and nothing else.
 func KeycloakClients(o organizationView, opt Options) ([]KeycloakClient, error) {
 	argo := kcClient{ClientID: ArgoCDClientID(o.name), Name: "Argo CD " + o.name, Enabled: true, Protocol: "openid-connect",
 		ClientAuthenticatorType: "client-secret", StandardFlowEnabled: true}
@@ -121,17 +130,18 @@ func KeycloakClients(o organizationView, opt Options) ([]KeycloakClient, error) 
 		{Client: argo, Enabled: o.argo, GroupsScope: true},
 		{Client: serviceClient(ChangeClientID(o.name), "AEP change controller "+o.name), Enabled: opt.ChangeRelease != ""},
 		{Client: serviceClient(PublisherClientID(o.name), "AEP workload publisher "+o.name), Enabled: o.builds},
+		{Client: serviceClient(ITSMClientID(o.name), "AEP ITSM bridge "+o.name), Enabled: o.itsm, GroupsScope: true, Audience: opt.ITSMAEPAudience, MemberOf: ITSMGroup(o.name)},
 	}, nil
 }
 
 // organizationView is what KeycloakClients needs from an Organization.
 type organizationView struct {
-	name         string
-	argo, builds bool
+	name               string
+	argo, builds, itsm bool
 }
 
 func (s *session) organizationView() organizationView {
-	return organizationView{name: s.o.Name, argo: argoEnabled(s.o), builds: s.o.Spec.VCS != nil}
+	return organizationView{name: s.o.Name, argo: argoEnabled(s.o), builds: s.o.Spec.VCS != nil, itsm: s.o.Spec.ITSM != nil}
 }
 
 // manageKeycloakClients reports whether the operator administers clients.
@@ -193,6 +203,16 @@ func (s *session) keycloakClients(ctx context.Context) error {
 				return err
 			}
 		}
+		if c.Audience != "" {
+			if err = k.ensureMapper(ctx, live, audienceMapper(c.Audience)); err != nil {
+				return err
+			}
+		}
+		if c.MemberOf != "" {
+			if err = k.ensureServiceAccountGroup(ctx, live, c.MemberOf); err != nil {
+				return err
+			}
+		}
 		if err = s.storeClientSecret(ctx, c.Client.ClientID, secret); err != nil {
 			return err
 		}
@@ -211,7 +231,7 @@ func (s *session) deleteKeycloakClients(ctx context.Context) error {
 	if err != nil {
 		return pending("removing the Keycloak clients: %v", err)
 	}
-	for _, id := range []string{ArgoCDClientID(s.o.Name), ChangeClientID(s.o.Name), PublisherClientID(s.o.Name)} {
+	for _, id := range []string{ArgoCDClientID(s.o.Name), ChangeClientID(s.o.Name), PublisherClientID(s.o.Name), ITSMClientID(s.o.Name)} {
 		if err = k.deleteOwnedClient(ctx, s.o.Name, id); err != nil {
 			return err
 		}
@@ -248,6 +268,16 @@ func (s *session) clientSecretTarget(ctx context.Context, clientID, secret strin
 			return nil, "", "", nil, err
 		}
 		return c, "aep-system", PublisherStoreSecret, map[string][]byte{"client-id": []byte(clientID), "client-secret": []byte(secret)}, nil
+	case ITSMClientID(s.o.Name):
+		// The bridge pod reads it from its own namespace, which exists
+		// before the Secret is written; removal never creates it.
+		ns := opt.ITSMNamespace(s.o.Name)
+		if secret != "" {
+			if _, err := s.ensureITSMNamespace(ctx); err != nil {
+				return nil, "", "", nil, err
+			}
+		}
+		return s.r.Management, ns, ITSMClientSecretName(s.o.Name), map[string][]byte{"client-id": []byte(clientID), "client-secret": []byte(secret), "token-url": []byte(s.itsmTokenURL())}, nil
 	}
 	return nil, "", "", nil, fmt.Errorf("unknown Keycloak client %s", clientID)
 }
@@ -562,4 +592,122 @@ func (k *keycloakAdmin) findScope(ctx context.Context, name string) (*kcClientSc
 		}
 	}
 	return nil, nil
+}
+
+// audienceMapperName names the audience mapper the operator manages.
+const audienceMapperName = "aep-audience"
+
+// audienceMapper adds audience to the client's access tokens, which the
+// change service checks when its oidc.audience is set.
+func audienceMapper(audience string) kcProtocolMapper {
+	return kcProtocolMapper{Name: audienceMapperName, Protocol: "openid-connect", ProtocolMapper: "oidc-audience-mapper", Config: map[string]string{
+		"included.custom.audience": audience, "access.token.claim": "true", "id.token.claim": "false"}}
+}
+
+// ensureMapper creates the client's protocol mapper named like want, or
+// corrects it when its type or settings differ.
+func (k *keycloakAdmin) ensureMapper(ctx context.Context, c *kcClient, want kcProtocolMapper) error {
+	base := "/clients/" + url.PathEscape(c.ID) + "/protocol-mappers/models"
+	for _, got := range c.ProtocolMappers {
+		if got.Name != want.Name {
+			continue
+		}
+		if got.ProtocolMapper == want.ProtocolMapper && configContains(got.Config, want.Config) {
+			return nil
+		}
+		want.ID = got.ID
+		code, err := k.do(ctx, "PUT", base+"/"+url.PathEscape(got.ID), want, nil)
+		if err != nil {
+			return err
+		}
+		if code != 204 && code != 200 {
+			return fmt.Errorf("Keycloak client %s mapper %s: HTTP %d", c.ClientID, want.Name, code)
+		}
+		return nil
+	}
+	code, err := k.do(ctx, "POST", base, want, nil)
+	if err != nil {
+		return err
+	}
+	if code != 201 && code != 409 {
+		return fmt.Errorf("Keycloak client %s mapper %s: HTTP %d", c.ClientID, want.Name, code)
+	}
+	return nil
+}
+
+// kcGroup is a Keycloak group representation.
+type kcGroup struct {
+	ID   string `json:"id,omitempty"`
+	Name string `json:"name"`
+}
+
+// findGroup returns the top-level group named name, or nil.
+func (k *keycloakAdmin) findGroup(ctx context.Context, name string) (*kcGroup, error) {
+	var groups []kcGroup
+	code, err := k.do(ctx, "GET", "/groups?exact=true&search="+url.QueryEscape(name), nil, &groups)
+	if err != nil {
+		return nil, err
+	}
+	if code != 200 {
+		return nil, fmt.Errorf("Keycloak group %s: HTTP %d", name, code)
+	}
+	for i := range groups {
+		if groups[i].Name == name {
+			return &groups[i], nil
+		}
+	}
+	return nil, nil
+}
+
+// ensureServiceAccountGroup creates the realm group when missing and makes
+// the client's service account user its member. Other memberships, such as
+// one an administrator gave a hand-made client, are kept.
+func (k *keycloakAdmin) ensureServiceAccountGroup(ctx context.Context, c *kcClient, name string) error {
+	group, err := k.findGroup(ctx, name)
+	if err != nil {
+		return err
+	}
+	if group == nil {
+		code, err := k.do(ctx, "POST", "/groups", kcGroup{Name: name}, nil)
+		if err != nil {
+			return err
+		}
+		if code != 201 && code != 409 {
+			return fmt.Errorf("Keycloak group %s: HTTP %d", name, code)
+		}
+		if group, err = k.findGroup(ctx, name); err != nil {
+			return err
+		}
+		if group == nil {
+			return fmt.Errorf("Keycloak group %s not found after creation", name)
+		}
+	}
+	var user struct {
+		ID string `json:"id"`
+	}
+	code, err := k.do(ctx, "GET", "/clients/"+url.PathEscape(c.ID)+"/service-account-user", nil, &user)
+	if err != nil {
+		return err
+	}
+	if code != 200 || user.ID == "" {
+		return fmt.Errorf("Keycloak client %s service account: HTTP %d", c.ClientID, code)
+	}
+	var member []kcGroup
+	base := "/users/" + url.PathEscape(user.ID) + "/groups"
+	if code, err = k.do(ctx, "GET", base, nil, &member); err != nil {
+		return err
+	}
+	if code != 200 {
+		return fmt.Errorf("Keycloak client %s service account groups: HTTP %d", c.ClientID, code)
+	}
+	if slices.ContainsFunc(member, func(g kcGroup) bool { return g.ID == group.ID }) {
+		return nil
+	}
+	if code, err = k.do(ctx, "PUT", base+"/"+url.PathEscape(group.ID), nil, nil); err != nil {
+		return err
+	}
+	if code != 204 && code != 200 {
+		return fmt.Errorf("Keycloak client %s service account group %s: HTTP %d", c.ClientID, name, code)
+	}
+	return nil
 }

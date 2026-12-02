@@ -624,6 +624,58 @@
                         "description": "Stop applying new revisions without removing anything."
                       }
                     }
+                  },
+                  "itsm": {
+                    "type": "object",
+                    "required": [
+                      "adapter",
+                      "credentialsSecret"
+                    ],
+                    "description": "ITSM bridge of the organization: the operator installs the aep-itsm-bridge chart, manages the Keycloak client aep-itsm-<org> and derives the values that name the organization, the change service and the identity provider.",
+                    "properties": {
+                      "adapter": {
+                        "type": "string",
+                        "enum": [
+                          "servicenow",
+                          "jira",
+                          "webhook"
+                        ],
+                        "description": "ITSM product the bridge talks to."
+                      },
+                      "vendorUrl": {
+                        "type": "string",
+                        "maxLength": 2048,
+                        "pattern": "^https?://",
+                        "description": "Base URL of the ITSM instance."
+                      },
+                      "credentialsSecret": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 253,
+                        "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$",
+                        "description": "Secret in the bridge namespace with the vendor credentials (ITSM_CLIENT_SECRET or ITSM_TOKEN) and the inbound HMAC keys (ITSM_INBOUND_HMAC_SECRET, ITSM_INBOUND_HMAC_KEY_ID); provided by the platform repository, never written by the operator."
+                      },
+                      "config": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "x-kubernetes-preserve-unknown-fields": true
+                        },
+                        "description": "Adapter-specific keys of the chart's config block, such as assignmentGroup, jiraProject or mirrorSince. The operator rejects keys it derives (organization, changeNamespace, aepUrl, aepTokenUrl, aepClientId, confirmationUrl, adapter, vendorUrl) with condition ITSMBridgeReady reason InvalidSpec; CEL cannot read keys of free-form values."
+                      },
+                      "tiers": {
+                        "type": "array",
+                        "maxItems": 2,
+                        "x-kubernetes-list-type": "set",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "nonprod",
+                            "prod"
+                          ]
+                        },
+                        "description": "Tiers whose tenant namespaces the bridge reads for CMDB inventory; default every tier of the organization."
+                      }
+                    }
                   }
                 },
                 "x-kubernetes-validations": [
@@ -646,6 +698,10 @@
                   {
                     "rule": "!has(self.gitops) || !has(self.vcs) || self.vcs.provider == 'gitlab' || (self.vcs.provider == 'github' && !self.gitops.repository.contains('/'))",
                     "message": "GitOps repository must be a path in the GitLab group or a single GitHub repository name; Gitea is not supported"
+                  },
+                  {
+                    "rule": "!has(self.itsm) || !has(self.itsm.tiers) || self.profile != 'small' || self.itsm.tiers.all(t, t == 'nonprod')",
+                    "message": "A small organization has only the nonprod tier; spec.itsm.tiers cannot name prod"
                   }
                 ]
               },
