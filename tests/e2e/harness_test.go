@@ -38,6 +38,8 @@ type organization struct {
 	LogsProject, LogsComponent string
 }
 type config struct {
+	AI *aiConfig
+
 	Endpoints                        map[string]string
 	Organizations                    []organization
 	TokenCommand, PortalTokenCommand []string
@@ -317,6 +319,9 @@ func loadConfig(path string) (config, error) {
 		return c, err
 	}
 	if err := validateGitOps(c); err != nil {
+		return c, err
+	}
+	if err := validateAIConfig(c); err != nil {
 		return c, err
 	}
 	if err := validateSecrets(c.Secrets); err != nil {

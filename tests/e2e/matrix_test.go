@@ -37,6 +37,10 @@ func (s *suite) matrix() {
 				s.t.Run(role+"/"+name+"/"+s.c.Organizations[target].Name, func(t *testing.T) {
 					x := *s
 					x.t = t
+					if a.Endpoint == "ai" && x.c.AI == nil {
+						t.Skip("AI contract adapter and fixtures are not configured")
+					}
+
 					if a.Fixture == "self" && (!contains([]string{"developer", "platform", "admin"}, role) || target != 0) {
 						t.Skip("approve-own applies only to creator roles in their own organization")
 					}
@@ -68,6 +72,10 @@ func (s *suite) matrix() {
 					unique := x.name("cell")
 					body := x.expand(a.Body, target, unique)
 					path := x.expand(a.Path, target, unique).(string)
+					if a.Endpoint == "ai" {
+						path, body = x.aiMatrixFixture(a, target, unique, path, body)
+					}
+
 					if spec := x.c.Resources.ProtectedSpecs[name]; spec != nil && contains([]string{"create-environments", "create-dataplanes", "create-resourcetypes"}, name) {
 						body = object(unique, x.expand(spec, target, unique).(map[string]any), x.run)
 					}

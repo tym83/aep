@@ -117,3 +117,17 @@ organizations:
 #   passwordsFile: /private/path/passwords.json
 #   users: {developer: c-developer, auditor: c-auditor, platform: c-platform}
 #   redirectURI: http://localhost:8250/oidc/callback   # default
+
+# Optional AI authorization matrix. The organization API adapter is required;
+# the OpenAI-compatible inference gateway alone does not implement these routes.
+# Set endpoints.ai to its public HTTPS origin and managementKubeconfig above.
+# Provide native cozyai specs suitable for lightweight authorization fixtures:
+# no downloads, GPU allocations or external calls. {name}, {org}, {run} expand.
+# Existing production keys/models must belong to the two configured test orgs.
+# ai:
+#   keys: {organization-a: existing-key-a, organization-b: existing-key-b}
+#   models: {organization-a: tenant-a/private-model, organization-b: tenant-b/private-model}
+#   specs:
+#     models: <installed cozyai Model spec>
+#     endpoints: <installed cozyai InferenceEndpoint spec>
+#     keys: <installed cozyai APIKey spec with a test workload Secret target>

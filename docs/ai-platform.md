@@ -272,3 +272,14 @@ revision supplies the pinned digest, tenant Model and canary weight. The full
 reviewed spec must equal the resulting revision change; unrelated endpoint
 configuration edits are rejected at apply. The `mirror: false` export default is
 normalized. New endpoint provisioning remains outside these lifecycle handlers.
+
+The e2e matrix includes AI model/endpoint/key reads and creates in both tiers,
+key-material denial for every role, foreign-model invocation denial, content-log
+access denial without a grant and AI costs for finance. Enabling the optional
+`ai` acceptance configuration requires the public organization API adapter,
+lightweight fixture specs, existing per-organization key/model identities and a
+management cleanup credential. These are executable contract tests; they are
+explicitly skipped when AI configuration is absent. No live AI matrix run has
+been performed. Created fixtures are named and labelled with the run ID; cleanup
+checks both and deletes only three allowed AI kinds with UID/resourceVersion
+preconditions, including unexpected successful production writes.
