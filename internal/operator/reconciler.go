@@ -50,6 +50,15 @@ type Options struct {
 	// ChangeSecretNameTemplate names the organization's OpenChoreo credential
 	// Secret read by the change controller; {org} is the organization name.
 	ChangeSecretNameTemplate string
+	// ChangeGitOps enables the change service's GitOps source: its
+	// ServiceAccount <release>-gitops gets organization access, and every
+	// Organization with a repository gets its read credential and webhook
+	// secret in tenant-<org>.
+	ChangeGitOps bool
+	// ChangeGitOpsWebhookURL is the base URL of the source's webhook
+	// endpoint; the operator registers <url>/<org> on the organization
+	// repository for merge request events. Empty registers nothing.
+	ChangeGitOpsWebhookURL string
 	// MCPRelease is the aep-mcp Helm release whose ServiceAccount <release> in
 	// MCPNamespace reads every tier namespace; empty grants none.
 	MCPRelease, MCPNamespace string

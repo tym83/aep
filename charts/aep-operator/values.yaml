@@ -51,6 +51,15 @@ componentAccess:
     serviceAccountNamespace: aep-system
     # Must match the aep-change chart's openchoreo.secretNameTemplate.
     secretNameTemplate: aep-change-{org}
+    # The aep-change chart's GitOps source (gitops.enabled): binds
+    # <namespace>-<release>-org-gitops to <release>-gitops and delivers the
+    # read credential and webhook secret of each organization repository.
+    gitops: false
+    # HTTPS base URL of the source's webhook route, e.g.
+    # https://change.example.org/v1/vcs-events; the operator registers
+    # <url>/<org> for merge request events with the administrative VCS
+    # credential. Empty leaves the periodic scan as the only trigger.
+    gitopsWebhookURL: ""
   mcp:
     # aep-mcp release: ServiceAccount <release>, ClusterRole
     # <namespace>-<release>-tenant, bound in tenant-<org>-<tier>.

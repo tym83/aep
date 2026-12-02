@@ -95,6 +95,8 @@ func parseFlags(fs *flag.FlagSet, args []string) (*operator.Reconciler, *setting
 	fs.StringVar(&o.ChangeRelease, "change-release", "aep-change", "aep-change Helm release whose ServiceAccounts receive access to organization namespaces; empty grants none")
 	fs.StringVar(&o.ChangeNamespace, "change-service-account-namespace", "aep-system", "Namespace of the aep-change release and its ServiceAccounts")
 	fs.StringVar(&o.ChangeSecretNameTemplate, "change-secret-name-template", "aep-change-{org}", "OpenChoreo credential Secret the change controller reads in tenant-<org>; {org} is the organization name")
+	fs.BoolVar(&o.ChangeGitOps, "change-gitops", false, "Grant the change service's GitOps source (<change-release>-gitops) organization access and deliver its credentials")
+	fs.StringVar(&o.ChangeGitOpsWebhookURL, "change-gitops-webhook-url", "", "HTTPS base URL of the GitOps source webhook, e.g. https://change.example.org/v1/vcs-events; empty registers no hooks")
 	fs.StringVar(&o.MCPRelease, "mcp-release", "cozystack-mcp", "aep-mcp Helm release whose ServiceAccount reads tier namespaces; empty grants none")
 	fs.StringVar(&o.MCPNamespace, "mcp-service-account-namespace", "aep-system", "Namespace of the aep-mcp release and its ServiceAccount")
 	fs.BoolVar(&o.RestoreVerification, "restore-verification", false, "Enable monthly same-namespace prod restore checks")
@@ -122,6 +124,12 @@ func parseFlags(fs *flag.FlagSet, args []string) (*operator.Reconciler, *setting
 	}
 	if o.ChangeRelease != "" && (o.ChangeNamespace == "" || !strings.Contains(o.ChangeSecretNameTemplate, "{org}")) {
 		return nil, nil, fmt.Errorf("change-release requires change-service-account-namespace and a change-secret-name-template containing {org}")
+	}
+	if o.ChangeGitOps && o.ChangeRelease == "" {
+		return nil, nil, fmt.Errorf("change-gitops requires change-release")
+	}
+	if o.ChangeGitOpsWebhookURL != "" && !o.ChangeGitOps {
+		return nil, nil, fmt.Errorf("change-gitops-webhook-url requires change-gitops")
 	}
 	if o.MCPRelease != "" && o.MCPNamespace == "" {
 		return nil, nil, fmt.Errorf("mcp-release requires mcp-service-account-namespace")

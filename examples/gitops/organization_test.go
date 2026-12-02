@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	api "github.com/tym83/aep/api/v1alpha1"
+	"github.com/tym83/aep/internal/changegitops"
 	"github.com/tym83/aep/internal/crdcheck"
 	"github.com/tym83/aep/internal/operator"
 	sigsyaml "sigs.k8s.io/yaml"
@@ -57,6 +58,13 @@ func TestOrganizationRepository(t *testing.T) {
 		if err != nil || d.IsDir() || filepath.Ext(path) != ".yaml" || d.Name() == "kustomization.yaml" {
 			return err
 		}
+		// Flux's artifact excludes production/; it goes through change requests.
+		if strings.HasPrefix(filepath.ToSlash(path), organizationRoot+"/"+changegitops.Dir) {
+			if used[path] != 0 {
+				t.Errorf("%s is applied by Flux", path)
+			}
+			return nil
+		}
 		if used[path] != 1 {
 			t.Errorf("%s is included %d times", path, used[path])
 		}
@@ -105,6 +113,33 @@ func TestOrganizationRepository(t *testing.T) {
 	request := map[string]any{"operation": "CREATE", "namespace": o.Name, "userInfo": map[string]any{"username": identity}, "resource": map[string]any{"group": "openchoreo.dev", "version": "v1alpha1", "resource": "releasebindings"}}
 	if denied, err := crdcheck.Admit(policies, request, prod, nil); err != nil || len(denied) == 0 {
 		t.Fatalf("production binding admitted: %v", err)
+	}
+}
+
+// TestProductionDirectory checks the declared production state of the
+// example the way the change service's GitOps source plans a merge request
+// that adds it, and that Flux's artifact leaves it out.
+func TestProductionDirectory(t *testing.T) {
+	o := acme(t)
+	paths, err := filepath.Glob(filepath.Join(organizationRoot, "production", "*.yaml"))
+	if err != nil || len(paths) == 0 {
+		t.Fatal("no production example", err)
+	}
+	var files []changegitops.FileVersions
+	for _, p := range paths {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := changegitops.Dir + filepath.Base(p)
+		files = append(files, changegitops.FileVersions{Path: name, Head: data, Merged: data})
+	}
+	planned, skipped, err := changegitops.Plan(o, files)
+	if err != nil || len(skipped) != 0 || len(planned) == 0 {
+		t.Fatalf("planned %d, skipped %v: %v", len(planned), skipped, err)
+	}
+	if !strings.Contains(operator.GitOpsIgnore, "\n/production/\n") {
+		t.Fatal("the organization repository source does not exclude production/")
 	}
 }
 
