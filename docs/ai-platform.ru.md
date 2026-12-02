@@ -233,3 +233,13 @@ safetyEvaluation и baselineEvaluation с тем же префиксом. Выб
 cozyai нет соответствующих ресурсов политики/разрешения и их исполняющего
 потребителя. Также отсутствует публичный адаптер API организации. Неисполняемые
 объекты не выдаются за реализацию этих ограничений.
+
+Для защиты GitOps на уровне Kubernetes включите controller.gitopsWebhook cozyai
+с TLS и точным списком trustedUsers в Git провайдера. В него входят служебные
+идентичности AEP operator, change controller и мостов:
+system:serviceaccount:<aep-namespace>:aep-operator,
+system:serviceaccount:<change-namespace>:<release>-controller,
+system:serviceaccount:<aep-namespace>:aep-bridge-<org>-<tier>, а также необходимые
+контроллеры cozyai и nonprod Flux. Обычные пользовательские группы и публичные
+API не должны получать исключение. Публичный API обязан отдельно запрещать
+изменение GitOps-объектов, даже если его служебная идентичность доверенная.

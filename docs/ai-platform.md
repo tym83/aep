@@ -312,3 +312,14 @@ The remaining unimplemented lifecycle operations are `guardrail-change` and
 `content-log-access`: the available cozyai API has no corresponding policy/grant
 resource and runtime consumer. Creating an inert object would not enforce either
 control. The public organization API adapter is also absent from these branches.
+
+For Kubernetes-level GitOps protection, enable cozyai's
+`controller.gitopsWebhook` with TLS and configure its exact `trustedUsers` in the
+provider's Git repository. Include the AEP operator, change controller and each
+bridge reconciler identity: `system:serviceaccount:<aep-namespace>:aep-operator`,
+`system:serviceaccount:<change-namespace>:<release>-controller`, and
+`system:serviceaccount:<aep-namespace>:aep-bridge-<org>-<tier>`. Include the cozyai
+controllers and nonprod Flux identities required by that installation. Do not
+exempt ordinary user groups or API service identities. The webhook validates the
+stored object's GitOps marker; public APIs must still enforce read-only behavior
+when their own service identity is trusted.
