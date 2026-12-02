@@ -12,6 +12,7 @@ import (
 	"github.com/tym83/aep/internal/policy"
 	ext "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -23,7 +24,7 @@ func requireAIBudget(s api.ChangeRequestSpec, d map[string]any, _ time.Time) err
 	if s.Model == api.ModelEmergency {
 		return fmt.Errorf("AI budgets use normal or policy-bounded standard changes")
 	}
-	if len(d) == 0 {
+	if _, gpu := d["gpu"]; !gpu && d["tokensMonthly"] == nil {
 		return fmt.Errorf("AI budget must change gpu or tokensMonthly")
 	}
 	if gpu, exists := d["gpu"]; exists {
@@ -32,8 +33,18 @@ func requireAIBudget(s api.ChangeRequestSpec, d map[string]any, _ time.Time) err
 		}
 	}
 	for k := range d {
-		if k != "gpu" && k != "tokensMonthly" {
+		if k != "gpu" && k != "tokensMonthly" && k != "usagePolicySpec" {
 			return fmt.Errorf("unknown AI budget field %s", k)
+		}
+	}
+	if declared, exists := d["usagePolicySpec"]; exists {
+		spec, ok := declared.(map[string]any)
+		if !ok || len(spec) == 0 {
+			return fmt.Errorf("usagePolicySpec must be a nonempty object")
+		}
+		budget, ok := spec["budget"].(map[string]any)
+		if !ok || budget["period"] != "month" || budget["amount"] != d["tokensMonthly"] {
+			return fmt.Errorf("declared UsagePolicy budget must match tokensMonthly")
 		}
 	}
 	raw, err := json.Marshal(d)
@@ -99,6 +110,23 @@ func (h aiBudgetHandler) organization(ctx context.Context, cr *api.ChangeRequest
 	}
 	if _, err := desiredAIBudget(o, cr.Spec); err != nil {
 		return nil, err
+	}
+	d, _ := DesiredMap(cr.Spec)
+	if declared, ok := d["usagePolicySpec"].(map[string]any); ok {
+		live := aiObject(cr, "UsagePolicy", "default")
+		if err := h.client.Get(ctx, client.ObjectKeyFromObject(live), live); err != nil {
+			return nil, err
+		}
+		if live.GetAnnotations()["ai.aenix.io/managed-by"] != "gitops" || live.GetLabels()["aep.aenix.io/organization"] != string(o.UID) {
+			return nil, fmt.Errorf("tier UsagePolicy is not owned by this organization")
+		}
+		expected, _, _ := unstructured.NestedMap(live.Object, "spec")
+		if err := unstructured.SetNestedField(expected, d["tokensMonthly"], "budget", "amount"); err != nil {
+			return nil, err
+		}
+		if policy.Hash(expected) != policy.Hash(declared) {
+			return nil, fmt.Errorf("UsagePolicy declaration changes fields other than the monthly budget")
+		}
 	}
 	return o, nil
 }

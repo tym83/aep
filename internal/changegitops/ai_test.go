@@ -171,3 +171,84 @@ func TestAIKeyGitOpsRevocationAndRotation(t *testing.T) {
 		}
 	}
 }
+
+func TestModelRetirementGitOps(t *testing.T) {
+	doc := `apiVersion: ai.aenix.io/v1alpha1
+kind: Model
+metadata:
+  name: retiring-model
+  namespace: tenant-acme-prod
+  annotations:
+    ai.aenix.io/managed-by: gitops
+    aep.aenix.io/operation: model-retire
+    aep.aenix.io/target-uid: model-uid
+    aep.aenix.io/migrations: '{}'
+spec:
+  source: {s3: {url: 's3://models/retiring'}}
+  format: safetensors
+`
+	planned, skipped, err := Plan(testOrg(), []FileVersions{{Path: "production/ai/model.yaml", Head: []byte(doc), Merged: []byte(doc)}})
+	if err != nil || len(planned) != 1 || len(skipped) != 0 {
+		t.Fatalf("%v %v %v", planned, skipped, err)
+	}
+	spec := planned[0].Spec
+	spec.Requester = "developer"
+	spec.Justification = "Retire reviewed model"
+	if spec.Operation != api.OperationModelRetire || spec.Target.Name != "retiring-model" {
+		t.Fatal(spec)
+	}
+	if err := change.ValidateSpec(spec, testNow); err != nil {
+		t.Fatal(err)
+	}
+	desired, _ := change.DesiredMap(spec)
+	if desired["uid"] != "model-uid" || desired["modelSpec"] == nil {
+		t.Fatal(desired)
+	}
+	for _, bad := range []string{
+		strings.ReplaceAll(doc, "model-retire", "model-approve"),
+		strings.ReplaceAll(doc, "target-uid: model-uid", "target-uid: ''"),
+		strings.ReplaceAll(doc, "migrations: '{}'", "migrations: null"),
+	} {
+		p, s, e := Plan(testOrg(), []FileVersions{{Path: "production/ai/model.yaml", Head: []byte(bad), Merged: []byte(bad)}})
+		if e == nil && (len(p) != 0 || len(s) != 1) {
+			t.Fatal("invalid retirement intent accepted")
+		}
+	}
+	changed := strings.ReplaceAll(doc, "s3://models/retiring", "s3://models/other")
+	p, s, e := Plan(testOrg(), []FileVersions{{Path: "production/ai/model.yaml", Head: []byte(doc), Merged: []byte(changed)}})
+	if e != nil || len(p) != 0 || len(s) != 1 {
+		t.Fatal("unreviewed model accepted")
+	}
+}
+
+func TestUsagePolicyGitOpsBudget(t *testing.T) {
+	doc := `apiVersion: ai.aenix.io/v1alpha1
+kind: UsagePolicy
+metadata:
+  name: default
+  namespace: tenant-acme-prod
+  annotations: {ai.aenix.io/managed-by: gitops}
+spec:
+  currency: USD
+  prepaid: false
+  budget: {amount: '12.50', period: month}
+  thresholds: [{name: monthly-budget, budgetPercent: 100, action: block-new}]
+`
+	p, s, e := Plan(testOrg(), []FileVersions{{Path: "production/ai/budget.yaml", Head: []byte(doc), Merged: []byte(doc)}})
+	if e != nil || len(p) != 1 || len(s) != 0 {
+		t.Fatalf("%v %v %v", p, s, e)
+	}
+	spec := p[0].Spec
+	spec.Requester = "developer"
+	spec.Justification = "Reviewed monthly budget"
+	if spec.Operation != api.OperationAIBudgetChange || spec.Target.Name != "acme" {
+		t.Fatal(spec)
+	}
+	if err := change.ValidateSpec(spec, testNow); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := change.DesiredMap(spec)
+	if d["tokensMonthly"] != "12.50" || d["usagePolicySpec"] == nil {
+		t.Fatal(d)
+	}
+}

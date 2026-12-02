@@ -327,3 +327,16 @@ when their own service identity is trusted.
 AEP serializes AI changes per organization tier, with lease ownership bound to
 both the controller instance and ChangeRequest. This covers retirement's model
 and endpoint mutations together; separate tiers can progress independently.
+
+Production GitOps also accepts Model retirement intent and monthly UsagePolicy
+budget updates. A Model file requires `aep.aenix.io/operation: model-retire`,
+`aep.aenix.io/target-uid` and `aep.aenix.io/migrations` containing the JSON endpoint
+migration map. Its full spec must match the live Model before review and the
+captured snapshot before execution. Removing the file alone never retires it.
+
+A `UsagePolicy/default` file maps its monthly budget amount to
+`Organization.spec.ai.tiers.prod.tokensMonthly`. The change service reads only
+the named tier policy, verifies its organization ownership and rejects changes
+to currency, prepaid mode, thresholds or any other policy field. The operator
+continues to own and reconcile UsagePolicy; the importer does not introduce a
+second writer. Explicit operation annotations must match the document kind.

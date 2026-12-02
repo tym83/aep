@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	api "github.com/tym83/aep/api/v1alpha1"
@@ -55,7 +56,7 @@ func parseAI(file string, raw []byte) (Entry, error) {
 			return Entry{}, fmt.Errorf("approval must reference a tenant Model")
 		}
 		target = s.Model.Name
-	} else if a.Kind != "APIKey" && a.Kind != "InferenceEndpoint" {
+	} else if a.Kind != "APIKey" && a.Kind != "InferenceEndpoint" && a.Kind != "Model" && a.Kind != "UsagePolicy" {
 		return Entry{}, fmt.Errorf("unsupported AI GitOps kind %s", a.Kind)
 	}
 	return Entry{File: file, Spec: Spec{Target: api.ChangeTarget{Kind: "AI", Name: target, Environment: "prod"}, AI: &a}}, nil
@@ -66,9 +67,51 @@ func planAI(org string, h Entry) (Planned, error) {
 	if a.Metadata.Namespace != "tenant-"+org+"-prod" {
 		return Planned{}, fmt.Errorf("AI namespace must match the organization's production tier")
 	}
+	operations := map[string][]string{
+		"Model": {"model-retire"}, "ModelApproval": {"model-approve"}, "UsagePolicy": {"ai-budget-change"},
+		"APIKey": {"apikey-issue", "apikey-revoke", "credential-rotate"}, "InferenceEndpoint": {"model-promote", "model-rollback"},
+	}
+	if operation := a.Metadata.Annotations["aep.aenix.io/operation"]; operation != "" && !slices.Contains(operations[a.Kind], operation) {
+		return Planned{}, fmt.Errorf("operation %s is not supported for %s", operation, a.Kind)
+	}
 	desired := map[string]any{}
 	op := api.OperationModelApprove
 	switch a.Kind {
+	case "UsagePolicy":
+		if a.Metadata.Name != "default" {
+			return Planned{}, fmt.Errorf("only the tier default UsagePolicy is supported")
+		}
+		var spec map[string]any
+		if err := json.Unmarshal(a.Spec, &spec); err != nil || len(spec) == 0 {
+			return Planned{}, fmt.Errorf("UsagePolicy spec required")
+		}
+		budget, ok := spec["budget"].(map[string]any)
+		if !ok || budget["period"] != "month" {
+			return Planned{}, fmt.Errorf("UsagePolicy must declare a monthly budget")
+		}
+		op = api.OperationAIBudgetChange
+		desired = map[string]any{"tokensMonthly": budget["amount"], "usagePolicySpec": spec}
+		h.Spec.Target.Name = org
+
+	case "Model":
+		if a.Metadata.Annotations["aep.aenix.io/operation"] != "model-retire" {
+			return Planned{}, fmt.Errorf("Model declarations require explicit model-retire intent")
+		}
+		var spec map[string]any
+		if err := json.Unmarshal(a.Spec, &spec); err != nil || len(spec) == 0 {
+			return Planned{}, fmt.Errorf("retirement requires the reviewed Model spec")
+		}
+		var migrations map[string]any
+		if err := json.Unmarshal([]byte(a.Metadata.Annotations["aep.aenix.io/migrations"]), &migrations); err != nil || migrations == nil {
+			return Planned{}, fmt.Errorf("retirement requires a JSON migrations annotation")
+		}
+		uid := a.Metadata.Annotations["aep.aenix.io/target-uid"]
+		if uid == "" {
+			return Planned{}, fmt.Errorf("retirement requires target-uid annotation")
+		}
+		op = api.OperationModelRetire
+		desired = map[string]any{"uid": uid, "migrations": migrations, "modelSpec": spec}
+
 	case "InferenceEndpoint":
 		var spec map[string]any
 		if err := json.Unmarshal(a.Spec, &spec); err != nil {

@@ -24,8 +24,19 @@ func requireModelRetire(s api.ChangeRequestSpec, d map[string]any, _ time.Time) 
 	if s.Model != api.ModelNormal || s.Target.Environment != "prod" {
 		return fmt.Errorf("model-retire requires normal production approval")
 	}
-	if len(d) != 2 {
+	if len(d) < 2 || len(d) > 3 {
 		return fmt.Errorf("model-retire requires uid and migrations")
+	}
+	for key, value := range d {
+		if key == "uid" || key == "migrations" {
+			continue
+		}
+		if key != "modelSpec" {
+			return fmt.Errorf("unknown retirement field %s", key)
+		}
+		if spec, ok := value.(map[string]any); !ok || len(spec) == 0 {
+			return fmt.Errorf("modelSpec must be a nonempty object")
+		}
 	}
 	if uid, ok := d["uid"].(string); !ok || uid == "" || len(uid) > 128 {
 		return fmt.Errorf("model uid is required")
@@ -144,6 +155,9 @@ func (h modelRetireHandler) Before(ctx context.Context, _ *ocapi.Client, cr *api
 		return nil, fmt.Errorf("model is absent")
 	}
 	d, _ := DesiredMap(cr.Spec)
+	if declared, ok := d["modelSpec"].(map[string]any); ok && policy.Hash(declared) != policy.Hash(state.Spec) {
+		return nil, fmt.Errorf("reviewed Model spec differs from the current model")
+	}
 	migrations := d["migrations"].(map[string]any)
 	if len(migrations) != len(state.Endpoints) {
 		return nil, fmt.Errorf("migrations must cover exactly the model's endpoint consumers")
@@ -180,6 +194,9 @@ func (h modelRetireHandler) Apply(ctx context.Context, _ *ocapi.Client, cr *api.
 	}
 	if err := requireModelRetire(cr.Spec, d, time.Now()); err != nil {
 		return Result{}, err
+	}
+	if declared, ok := d["modelSpec"].(map[string]any); ok && policy.Hash(declared) != policy.Hash(before.Spec) {
+		return Result{}, fmt.Errorf("reviewed Model spec differs from the approved snapshot")
 	}
 	if before.UID != d["uid"] {
 		return Result{}, fmt.Errorf("retirement UID changed")

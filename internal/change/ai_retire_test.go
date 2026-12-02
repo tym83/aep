@@ -169,3 +169,29 @@ func TestModelReferencesIgnorePublishedAliases(t *testing.T) {
 		t.Fatal("foreign model scope matched")
 	}
 }
+
+func TestRetirementReviewedModelSpec(t *testing.T) {
+	ctx := context.Background()
+	cr := retirementRequest()
+	cr.Spec.Desired = rawJSON(`{"uid":"model-uid","migrations":{},"modelSpec":{"description":"reviewed"}}`)
+	model := aiObject(cr, "Model", "model")
+	model.SetUID("model-uid")
+	model.Object["spec"] = map[string]any{"description": "live"}
+	scheme := runtime.NewScheme()
+	_ = api.AddToScheme(scheme)
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(model).Build()
+	h := modelRetireHandler{c}
+	if _, err := h.Before(ctx, nil, cr, testNow); err == nil || !strings.Contains(err.Error(), "reviewed Model spec") {
+		t.Fatalf("mismatch accepted: %v", err)
+	}
+	cr.Spec.Desired = rawJSON(`{"uid":"model-uid","migrations":{},"modelSpec":{"description":"live"}}`)
+	var err error
+	cr.Status.Before, err = h.Before(ctx, nil, cr, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cr.Spec.Desired = rawJSON(`{"uid":"model-uid","migrations":{},"modelSpec":{"description":"altered"}}`)
+	if _, err := h.Apply(ctx, nil, cr); err == nil || !strings.Contains(err.Error(), "approved snapshot") {
+		t.Fatalf("changed declaration accepted: %v", err)
+	}
+}
