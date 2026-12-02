@@ -225,6 +225,14 @@ func (e *Engine) Retry(ctx context.Context) error {
 			errs = append(errs, err)
 			continue
 		}
+		if r.Event.ID == "" && r.Event.Subject == "" && r.Event.Type == "" && (len(r.Event.Data) == 0 || string(r.Event.Data) == "null") {
+			// A record without an event holds nothing to deliver or deduplicate;
+			// left in place it fails validation on every retry pass forever.
+			if err := e.Store.Client.Delete(ctx, cm); err != nil && !apierrors.IsNotFound(err) {
+				errs = append(errs, err)
+			}
+			continue
+		}
 		if err := r.Event.Validate(); err != nil {
 			errs = append(errs, err)
 			continue
