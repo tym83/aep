@@ -21,9 +21,8 @@ const (
 	// the release name of an agent installed by hand with `helm install sre-agent`,
 	// so Flux takes such a release over instead of installing a second one.
 	SREAgentReleaseName = "sre-agent"
-	// SREAgentNamespaceLabel marks an agent namespace the operator created; only
-	// such a namespace is deleted with the agent.
-	SREAgentNamespaceLabel = "aep.aenix.io/sre-agent"
+	// SREAgentLabel identifies agent resources for pruning, never namespaces.
+	SREAgentLabel = "aep.aenix.io/sre-agent"
 	// DefaultSREAgentChart is the agent chart in the AEP chart repository.
 	DefaultSREAgentChart = "aep-sre-agent"
 	sreAgentInterval     = "10m"
@@ -131,7 +130,7 @@ func SREAgentHelmRelease(o *api.Organization, opt Options, tokenURL string, clie
 		"upgrade":        M{"remediation": M{"retries": sreAgentRetries}},
 		"values":         values,
 	})
-	hr.SetLabels(map[string]string{SREAgentNamespaceLabel: "true"})
+	hr.SetLabels(map[string]string{SREAgentLabel: "true"})
 	return hr, nil
 }
 
@@ -196,10 +195,9 @@ func (s *session) sreAgent(ctx context.Context) error {
 	return pending("waiting for Flux to install HelmRelease %s/%s", ns, SREAgentReleaseName)
 }
 
-// ensureSREAgentNamespace creates the agent namespace, marked as the operator's
-// own, unless it exists. An existing namespace, such as the one of an agent
-// installed by hand or created by the platform repository, is used as it is
-// and never adopted, so it outlives the agent.
+// ensureSREAgentNamespace creates the shared organization namespace if absent.
+// Existing namespaces are not adopted. Agent cleanup never deletes this namespace:
+// fleet bootstrap ServiceAccounts and Secrets also live here.
 func (s *session) ensureSREAgentNamespace(ctx context.Context) (string, error) {
 	ns := s.r.Options.SREAgentNamespace(s.o.Name)
 	live, err := s.r.Management.get(ctx, "v1", "namespaces", "", ns)
@@ -213,7 +211,7 @@ func (s *session) ensureSREAgentNamespace(ctx context.Context) (string, error) {
 		return "", err
 	}
 	u := obj("v1", "Namespace", "", ns, nil)
-	u.SetLabels(map[string]string{OwnerLabel: string(s.o.UID), SREAgentNamespaceLabel: "true"})
+	u.SetLabels(map[string]string{OwnerLabel: string(s.o.UID)})
 	if _, err = s.r.Management.resource("v1", "namespaces", "").Create(ctx, u, metav1.CreateOptions{FieldManager: "aep-operator"}); err != nil && !apierrors.IsAlreadyExists(err) {
 		return "", err
 	}
@@ -222,7 +220,7 @@ func (s *session) ensureSREAgentNamespace(ctx context.Context) (string, error) {
 
 // cleanupSREAgent removes the agent: the HelmRelease first, waiting while Flux
 // uninstalls the release (its finalizer), then the operator's Secrets in the
-// agent namespace, then the namespace when the operator created it.
+// shared organization namespace. The namespace always stays.
 // Objects of other owners stay.
 func (s *session) cleanupSREAgent(ctx context.Context) error {
 	if err := s.sreAgentNetworkPolicy(ctx, false); err != nil {
@@ -246,15 +244,5 @@ func (s *session) cleanupSREAgent(ctx context.Context) error {
 			return err
 		}
 	}
-	live, err := s.r.Management.get(ctx, "v1", "namespaces", "", ns)
-	if apierrors.IsNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if live.GetLabels()[SREAgentNamespaceLabel] != "true" || live.GetLabels()[OwnerLabel] != string(s.o.UID) || live.GetDeletionTimestamp() != nil {
-		return nil
-	}
-	return s.deleteObject(ctx, s.r.Management, "namespaces", live)
+	return nil
 }

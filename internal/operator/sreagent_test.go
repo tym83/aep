@@ -72,7 +72,7 @@ func TestSREAgentLifecycle(t *testing.T) {
 		t.Fatalf("installing: %v", err)
 	}
 	ns, err := s.r.Management.get(ctx, "v1", "namespaces", "", "aep-acme")
-	if err != nil || ns.GetLabels()[OwnerLabel] != "org-uid" || ns.GetLabels()[SREAgentNamespaceLabel] != "true" {
+	if err != nil || ns.GetLabels()[OwnerLabel] != "org-uid" || ns.GetLabels()[SREAgentLabel] != "" {
 		t.Fatal("namespace", err)
 	}
 	hr, err := s.r.Management.get(ctx, helmAPI, "helmreleases", "aep-acme", "sre-agent")
@@ -100,6 +100,18 @@ func TestSREAgentLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Shared fleet credentials must survive removal of the agent.
+	for _, kind := range []string{"Secret", "ServiceAccount"} {
+		resource := "secrets"
+		if kind == "ServiceAccount" {
+			resource = "serviceaccounts"
+		}
+		u := obj("v1", kind, "aep-acme", "fleet-bootstrap", nil)
+		u.SetLabels(map[string]string{OwnerLabel: "org-uid"})
+		if _, err = s.r.Management.resource("v1", resource, "aep-acme").Create(ctx, u, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// Removing spec.sreAgent deletes the HelmRelease first and waits for Flux.
 	s.o.Spec.SREAgent = nil
 	if err = s.sreAgent(ctx); !errors.As(err, &waiting) {
@@ -111,10 +123,18 @@ func TestSREAgentLifecycle(t *testing.T) {
 	if err = s.sreAgent(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = s.r.Management.get(ctx, "v1", "namespaces", "", "aep-acme"); err != nil {
+		t.Fatal("operator-created shared namespace deleted", err)
+	}
+	for _, resource := range []string{"secrets", "serviceaccounts"} {
+		if _, err = s.r.Management.get(ctx, "v1", resource, "aep-acme", "fleet-bootstrap"); err != nil {
+			t.Fatal("fleet bootstrap object deleted", resource, err)
+		}
+	}
 	if s.sreAgentStepReason() != "NotConfigured" {
 		t.Fatal(s.sreAgentStepReason())
 	}
-	for _, item := range []struct{ resource, ns, name string }{{"secrets", "aep-acme", SREAgentClientSecretName("acme")}, {"namespaces", "", "aep-acme"}} {
+	for _, item := range []struct{ resource, ns, name string }{{"secrets", "aep-acme", SREAgentClientSecretName("acme")}} {
 		if _, err = s.r.Management.get(ctx, "v1", item.resource, item.ns, item.name); !apierrors.IsNotFound(err) {
 			t.Fatalf("%s %s kept: %v", item.resource, item.name, err)
 		}
@@ -267,7 +287,7 @@ func TestSREAgentNetworkPolicyPruning(t *testing.T) {
 	}
 	foreign := u.DeepCopy()
 	foreign.SetName("foreign")
-	foreign.SetLabels(map[string]string{OwnerLabel: "other", SREAgentNamespaceLabel: "true"})
+	foreign.SetLabels(map[string]string{OwnerLabel: "other", SREAgentLabel: "true"})
 	if _, err = s.r.Management.resource("networking.k8s.io/v1", "networkpolicies", "aep-system").Create(ctx, foreign, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -315,5 +335,23 @@ func TestSREAgentCRDSchema(t *testing.T) {
 		if (err != nil) != (invalid != "") {
 			t.Fatalf("%s: %v", invalid, err)
 		}
+	}
+}
+
+// Even the marker written by an older operator must not authorize deletion.
+func TestSREAgentKeepsLegacyMarkedNamespace(t *testing.T) {
+	s := sreAgentSession(t)
+	ctx := context.Background()
+	ns := obj("v1", "Namespace", "", "aep-acme", nil)
+	ns.SetLabels(map[string]string{OwnerLabel: "org-uid", SREAgentLabel: "true"})
+	if _, err := s.r.Management.resource("v1", "namespaces", "").Create(ctx, ns, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	s.o.Spec.SREAgent = nil
+	if err := s.cleanupSREAgent(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.r.Management.get(ctx, "v1", "namespaces", "", "aep-acme"); err != nil {
+		t.Fatal("legacy shared namespace deleted", err)
 	}
 }

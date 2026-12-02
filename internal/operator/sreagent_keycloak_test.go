@@ -60,7 +60,7 @@ func TestKeycloakSREAgentClient(t *testing.T) {
 		t.Fatalf("client secret %v %v", u.GetLabels(), data["client-id"])
 	}
 	ns, err := s.r.Management.get(ctx, "v1", "namespaces", "", "aep-acme")
-	if err != nil || ns.GetLabels()[SREAgentNamespaceLabel] != "true" {
+	if err != nil || ns.GetLabels()[OwnerLabel] != "org-uid" || ns.GetLabels()[SREAgentLabel] != "" {
 		t.Fatal("agent namespace", err)
 	}
 

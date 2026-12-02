@@ -25,12 +25,12 @@ func (s *session) sreAgentNetworkPolicy(ctx context.Context, enabled bool) error
 			"policyTypes": []any{"Ingress"},
 			"ingress":     []any{M{"from": []any{M{"namespaceSelector": M{"matchLabels": M{"kubernetes.io/metadata.name": opt.SREAgentNamespace(s.o.Name)}}, "podSelector": M{"matchLabels": labels}}}, "ports": []any{M{"protocol": "TCP", "port": int64(8443)}}}},
 		})
-		u.SetLabels(map[string]string{SREAgentNamespaceLabel: "true"})
+		u.SetLabels(map[string]string{SREAgentLabel: "true"})
 		if err := s.r.Management.apply(ctx, s.o, "networkpolicies", u); err != nil {
 			return err
 		}
 	}
-	items, err := s.r.Management.resource(api, "networkpolicies", "").List(ctx, metav1.ListOptions{LabelSelector: OwnerLabel + "=" + string(s.o.UID) + "," + SREAgentNamespaceLabel + "=true"})
+	items, err := s.r.Management.resource(api, "networkpolicies", "").List(ctx, metav1.ListOptions{LabelSelector: OwnerLabel + "=" + string(s.o.UID) + "," + SREAgentLabel + "=true"})
 	if apierrors.IsNotFound(err) {
 		return nil
 	}

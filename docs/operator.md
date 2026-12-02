@@ -1086,6 +1086,10 @@ release is Ready. Invalid specs and missing operator settings have their own
 reasons. Like `ITSMBridgeReady`, this condition never holds the Organization
 phase. Removing the spec or deleting the Organization removes the owned network
 policy and HelmRelease, waits for Flux uninstallation, and removes the owned
-client Secret. Only namespaces created and labelled by the operator are deleted;
-pre-existing namespaces are never adopted. Namespace deletion admission permits
-only the operator's labelled ITSM and SRE namespaces. Other owners' objects remain.
+client Secret and agent pull Secret. The shared organization namespace `aep-<org>`
+is never deleted by SRE agent cleanup, even when the operator created it: fleet
+bootstrap ServiceAccounts and Secrets for external clusters also live there.
+New namespaces carry only organization ownership, with no deletable agent marker;
+pre-existing namespaces are never adopted. Namespace deletion admission remains
+ITSM-only and rejects namespaces carrying the legacy SRE marker. Other owners'
+objects and fleet bootstrap credentials remain.
