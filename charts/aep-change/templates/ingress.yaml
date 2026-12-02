@@ -26,7 +26,7 @@ spec:
     - host: {{ $host | quote }}
       http:
         paths:
-          {{- if .Values.gitops.enabled }}
+          {{- if dig "enabled" false (.Values.gitops | default dict) }}
           # VCS webhooks of the GitOps source; each request is authenticated
           # with the organization's webhook secret.
           - path: /v1/vcs-events/

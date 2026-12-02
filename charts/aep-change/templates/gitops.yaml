@@ -1,4 +1,4 @@
-{{- if .Values.gitops.enabled }}
+{{- if dig "enabled" false (.Values.gitops | default dict) }}
 {{- $g := .Values.gitops }}
 apiVersion: apps/v1
 kind: Deployment

@@ -549,3 +549,15 @@ func TestMCPImagePins(t *testing.T) {
 		t.Fatal(out, err)
 	}
 }
+
+// Upgrades with --reuse-values keep the values of the previous release, which
+// predate the gitops section; the chart must still render.
+func TestChangeChartWithoutGitOpsValues(t *testing.T) {
+	out, err := render(t, "aep-change", append(changeValues, "gitops=null")...)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if strings.Contains(out, "-gitops\n") {
+		t.Fatal("gitops source rendered without gitops values")
+	}
+}
