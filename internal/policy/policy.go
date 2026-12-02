@@ -31,8 +31,9 @@ type BackupConfig struct {
 	RetentionPolicy string `json:"retentionPolicy"`
 }
 type Config struct {
-	AI     *AIConfig     `json:"ai,omitempty"`
-	Backup *BackupConfig `json:"backup,omitempty"`
+	AIPromotion map[string]AIPromotionPolicy `json:"aiPromotion,omitempty"`
+	AI          *AIConfig                    `json:"ai,omitempty"`
+	Backup      *BackupConfig                `json:"backup,omitempty"`
 	// BackupPolicy names the operator-resolved schedule and class.
 	BackupPolicy string            `json:"backupPolicy,omitempty"`
 	Kinds        map[string]Limits `json:"kinds"`
@@ -63,6 +64,14 @@ func Load(path string) (Config, error) {
 	}
 	if c.BackupPolicy != "" && len(validation.IsDNS1123Subdomain(c.BackupPolicy)) > 0 {
 		return c, fmt.Errorf("invalid backupPolicy reference")
+	}
+	for org, p := range c.AIPromotion {
+		if len(validation.IsDNS1123Label(org)) > 0 {
+			return c, fmt.Errorf("invalid AI promotion organization %s", org)
+		}
+		if err := p.Validate(); err != nil {
+			return c, err
+		}
 	}
 	if c.AI != nil {
 		if err := c.AI.Validate(); err != nil {

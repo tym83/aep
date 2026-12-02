@@ -121,7 +121,7 @@ func (r *Reconciler) pending(ctx context.Context, cr *api.ChangeRequest, now tim
 			r.setCondition(cr, "Approved", metav1.ConditionFalse, "StandardNotEligible", why)
 		}
 	}
-	phase, reason, msg := EvaluateApprovals(cr.Spec, cr.Status.Approvals)
+	phase, reason, msg := r.evaluateAIOrOrdinaryApprovals(ctx, cr)
 	switch phase {
 	case api.PhaseApproved:
 		conditionReason := "HumanApproval"
@@ -136,6 +136,9 @@ func (r *Reconciler) pending(ctx context.Context, cr *api.ChangeRequest, now tim
 	}
 	if e := r.save(ctx, cr); e != nil {
 		return ctrl.Result{}, e
+	}
+	if cr.Spec.Operation == api.OperationModelPromote {
+		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
 	}
 	return ctrl.Result{RequeueAfter: time.Until(Deadline(cr, r.ttl()))}, nil
 }
@@ -166,6 +169,14 @@ func (r *Reconciler) approved(ctx context.Context, cr *api.ChangeRequest, now ti
 }
 
 func (r *Reconciler) applying(ctx context.Context, cr *api.ChangeRequest, now time.Time) (ctrl.Result, error) {
+	if cr.Spec.Operation == api.OperationModelPromote {
+		phase, reason, msg := r.evaluateAIOrOrdinaryApprovals(ctx, cr)
+		if phase != api.PhaseApproved {
+			r.setCondition(cr, "Approved", metav1.ConditionFalse, reason, msg)
+			return r.transition(ctx, cr, phase, reason, msg)
+		}
+	}
+
 	if Expired(cr, now, r.ttl()) {
 		return r.expire(ctx, cr)
 	}

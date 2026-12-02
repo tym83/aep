@@ -163,3 +163,29 @@ approval, rejects later changes, and creates a GitOps-managed ModelApproval
 with the approver identity and `aep-change` field ownership. Applied status
 requires cozyai to validate the approval. Self-approval and both OIDC and
 Kubernetes service-account decisions are excluded.
+
+`model-promote` targets an existing production InferenceEndpoint and takes
+`revision`, `digest`, `model`, `evaluation`, `safetyEvaluation`,
+`baselineEvaluation`, and optional integer `weight` (default 10). Candidate and
+safety evaluations come from nonprod; the baseline comes from prod and must
+refer to a currently serving revision. Evaluation suites must match, and both
+tier Models must resolve the requested digest with a signature and AI-BOM.
+Missing/stale evidence, garak failures and quality regression add numeric
+reasons to `AIAutomaticConditions` and require **two distinct humans**: an
+organization approver and security. They do not automatically reject the
+change. Conditions are read again immediately before application.
+
+In the change service's existing `--policy-config`, `aiPromotion` maps each
+organization to `maxFailureRate` (0..1), `maxRegressionPercent` (0..100), and
+`metric` (a higher-is-better quality score; default `score`). Omitted thresholds
+allow zero failures and zero regression. This policy file must be managed by
+GitOps. Promotion preserves old revisions and divides the remaining traffic
+proportionally; revision names cannot be assigned another digest or model.
+
+`model-rollback` takes `revision` and `digest` and routes 100% to that retained
+revision. It is standard-eligible only if that exact pair was already Applied
+by model-promote/model-rollback to the same organization and production target.
+The EvaluationSchedule producer's optional namespace, endpoint and evaluation
+references are accepted with namespace/target confinement. The handler records
+a before snapshot, checks for stale targets, and applies with `aep-change`.
+Automatic creation/configuration of EvaluationSchedule remains pending.

@@ -231,7 +231,7 @@ components:
   schemas:
     Operation:
       type: string
-      enum: [model-approve, apikey-revoke, promote, rollback, resource-update, resource-restore, credential-rotate, policy-exception, breakglass, organization-change, cluster-attach, machine-approve, machine-decommission, decommission]
+      enum: [model-promote, model-rollback, model-approve, apikey-revoke, promote, rollback, resource-update, resource-restore, credential-rotate, policy-exception, breakglass, organization-change, cluster-attach, machine-approve, machine-decommission, decommission]
     ChangeModel:
       type: string
       enum: [standard, normal, emergency]
