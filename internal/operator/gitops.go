@@ -264,6 +264,9 @@ func (s *session) gitops(ctx context.Context) error {
 	if err = s.r.Management.apply(ctx, s.o, "gitrepositories", source); err != nil {
 		return err
 	}
+	if err = s.gitOpsKubeconfig(ctx, t); err != nil {
+		return err
+	}
 	if err = s.r.Management.apply(ctx, s.o, "kustomizations", gitOpsKustomization(t, s.o)); err != nil {
 		return err
 	}
@@ -289,7 +292,7 @@ func gitOpsKustomization(t controlPlaneTarget, o *api.Organization) *unstructure
 		"sourceRef":          M{"kind": "GitRepository", "name": name},
 		"targetNamespace":    o.Name,
 		"serviceAccountName": name,
-		"kubeConfig":         M{"secretRef": M{"name": "kubernetes-" + t.cluster + "-admin-kubeconfig", "key": "super-admin.svc"}},
+		"kubeConfig":         M{"secretRef": M{"name": GitOpsKubeconfigName(o.Name), "key": gitOpsKubeconfigKey}},
 	})
 }
 
@@ -376,6 +379,9 @@ func (s *session) cleanupGitOps(ctx context.Context, t controlPlaneTarget) error
 		if err = s.deleteOwnedNamed(ctx, s.r.Management, item.av, item.resource, t.namespace, name); err != nil {
 			return err
 		}
+	}
+	if err = s.deleteOwnedNamed(ctx, s.r.Management, "v1", "secrets", t.namespace, GitOpsKubeconfigName(s.o.Name)); err != nil {
+		return err
 	}
 	if s.cp == nil {
 		if err = s.controlPlane(ctx); err != nil {
