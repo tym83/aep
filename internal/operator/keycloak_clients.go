@@ -3,6 +3,7 @@ package operator
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 // KeycloakClientsCondition reports the organization's Keycloak clients and
@@ -262,13 +264,13 @@ func (s *session) storeClientSecret(ctx context.Context, clientID, secret string
 	// Hand-made input Secrets carry the organization name in the owner
 	// label (the input contract); the operator's own objects carry its UID.
 	case (live.GetLabels()[OwnerLabel] == "" || live.GetLabels()[OwnerLabel] == s.o.Name) && !organizationOwner(s.o).foreign(live.GetLabels()):
-		labels := live.GetLabels()
-		if labels == nil {
-			labels = map[string]string{}
-		}
-		labels[OwnerLabel] = string(s.o.UID)
-		live.SetLabels(labels)
-		if _, err = c.resource("v1", "secrets", ns).Update(ctx, live, metav1.UpdateOptions{}); err != nil {
+		// Apply the owner label alone: tier-cluster Roles grant patch, not
+		// update, on the Secrets the operator writes there. A separate field
+		// manager keeps this partial apply from releasing fields that the
+		// operator's main manager may already own.
+		patch, _ := json.Marshal(M{"apiVersion": "v1", "kind": "Secret", "metadata": M{"name": name, "namespace": ns, "labels": M{OwnerLabel: string(s.o.UID)}}})
+		force := true
+		if _, err = c.resource("v1", "secrets", ns).Patch(ctx, name, types.ApplyPatchType, patch, metav1.PatchOptions{FieldManager: "aep-operator-adopt", Force: &force}); err != nil {
 			return fmt.Errorf("adopting Secret %s/%s: %w", ns, name, err)
 		}
 	}
