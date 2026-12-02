@@ -464,8 +464,16 @@ as `requesterGroups`.
 
 Approvals count only when they cover the merged head: on GitHub the latest
 APPROVED, CHANGES_REQUESTED or DISMISSED review of each user decides and
-must be APPROVED on the head commit; on GitLab an approval counts when it
-was given after the merge request version with that head was pushed. Each
+must be APPROVED on the head commit. GitLab records no commit per approval,
+so an approval counts when it was given while the merged head was the head of
+the merge request. GitLab writes a merge request version shortly after the push
+it records, which makes the version's time an upper bound of the push: an
+approval counts when it was given after the version that introduced the merged
+head, and any approval counts when the merged head is the first head of the
+merge request, since there is no older head it could have been given for. An
+approval given in the moment between a later push and its version does not
+count, because it may belong to the previous head; such an approver approves
+again. Nothing counts when the latest version is not the merged head. Each
 approver is mapped like the author and then judged by the rules of the
 decision API: never the requester, never a service account, only a group
 eligible for the change (`aep-<org>-approver` for application changes,
