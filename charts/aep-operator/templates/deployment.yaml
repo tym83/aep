@@ -45,6 +45,7 @@ spec:
             {{- if .Values.fleet.hubConfigSecret }}
             - --fleet-hub-config=/fleet-hub/config
             {{- end }}
+            - {{ printf "--fleet-gitops-identities=%s" (include "aep.gitopsIdentities" . | fromJsonArray | join ",") | quote }}
             {{- end }}
             - {{ printf "--restore-verification=%t" .Values.restoreVerification | quote }}
             - {{ printf "--namespace=%s" .Release.Namespace | quote }}

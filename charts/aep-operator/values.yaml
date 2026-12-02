@@ -88,3 +88,11 @@ fleet:
   chartsPVC: ''
   # Optional dedicated aep-fleet hub config Secret, key config. Empty uses management.
   hubConfigSecret: ''
+  # Git-driven cluster attachment (docs/gitops.md). Each ServiceAccount may
+  # create, update and delete ExternalClusters with `source: GitOps`, and only
+  # those; no other identity may write them. Use a dedicated account that one
+  # Flux Kustomization impersonates through spec.serviceAccountName, never the
+  # kustomize-controller's own account. Empty disables GitOps assignments.
+  gitops:
+    serviceAccounts: []
+    # - {namespace: aep-gitops, name: aep-fleet-gitops}

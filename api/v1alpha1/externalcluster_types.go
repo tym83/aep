@@ -5,9 +5,14 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
+// ExternalClusterSourceGitOps marks an assignment approved by review of the
+// platform repository instead of a cluster-attach ChangeRequest.
+const ExternalClusterSourceGitOps = "GitOps"
+
 // ExternalCluster is namespaced with its organization's ChangeRequests. Its
 // assignment fields are immutable; suspension and the profile API-version hint
-// may change without granting a new assignment.
+// may change without granting a new assignment. Exactly one of
+// ChangeRequestRef and Source records where the approval lives.
 type ExternalClusterSpec struct {
 	Suspended         bool                    `json:"suspended,omitempty"`
 	GatewayHost       string                  `json:"gatewayHost"`
@@ -17,7 +22,8 @@ type ExternalClusterSpec struct {
 	TrustLevel        string                  `json:"trustLevel"`
 	Provider          string                  `json:"provider"`
 	Distro            string                  `json:"distro"`
-	ChangeRequestRef  string                  `json:"changeRequestRef"`
+	ChangeRequestRef  string                  `json:"changeRequestRef,omitempty"`
+	Source            string                  `json:"source,omitempty"`
 	ClusterProfileRef ClusterProfileReference `json:"clusterProfileRef"`
 }
 type ClusterProfileReference struct {
