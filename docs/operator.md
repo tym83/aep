@@ -36,7 +36,10 @@ helm upgrade --install aep-operator charts/aep-operator \
 ```
 
 Cozystack's aggregated Tenant/Kubernetes/KubernetesNodes APIs, Kamaji, Flux OCI
-sources and Helm controllers, and Cilium CCNP must already be installed. The
+sources and Helm controllers, and Cilium CCNP must already be installed.
+Organization repositories (`spec.gitops`) also need Flux's Git source and
+kustomize-controller; the chart grants the operator GitRepositories and
+Kustomizations for them. The
 operator namespace must exist. On a managed control plane the operator creates
 its own scoped identity. For a legacy aep-cp, supply credentials with permission
 to manage organization namespaces, OpenChoreo objects and admission policies,
@@ -219,6 +222,11 @@ for future accounting integrations, not billing implementation.
     control plane, the `default` ClusterSecretStore that OpenChoreo
     SecretReferences resolve through (`SecretStoreReady`, see
     [Data plane secret store](#data-plane-secret-store)).
+11. With `spec.gitops`, deliver the organization repository: confine the
+    GitOps identity on the control plane with admission policies and a Role,
+    then create a Flux GitRepository and Kustomization on management that
+    apply the repository to the organization namespace (`GitOpsReady`, see
+    [organization repository](gitops.md#organization-repository)).
 
 The conditions carry observedGeneration; errors return through the
 controller workqueue's exponential backoff. Successful organizations poll every
@@ -667,6 +675,9 @@ list Components and Projects on aep-cp and ServiceClaims in every existing tier;
 failed read blocks deletion and reports its identity/reason. Retained Postgres or
 Redis applications, and Kafka clusters left in a tier's `aep-kafka` namespace,
 also block deletion to prevent loss through tenant removal.
+An organization repository is stopped first: its Kustomization is
+switched to orphan what it applied and deleted, so Flux no longer recreates
+the Components and Projects that block deletion.
 Persist the successful preflight, then delete owned OpenChoreo resources, remote
 HelmReleases/sources, CCNPs, bridges/RBAC, workers/clusters, child tenants, parent,
 organization namespace, admission rules and management credentials, waiting for

@@ -41,6 +41,15 @@
   the cluster: its separation of duties is the repository's branch protection
   and CODEOWNERS, which AEP cannot verify. See
   [what stays manual](gitops.md#what-stays-manual).
+- **The organization repository serves non-production only.** Flux applies
+  `spec.gitops` as an identity confined to developer kinds and non-production
+  bindings; production still goes through change requests, and a Git path to
+  them (step 5 of the GitOps plan) does not exist yet. Removing a Project,
+  Component or Resource from the repository fails the Kustomization, because
+  cascading deletion is reserved for an operator-reviewed decommission. The
+  Kustomization uses the control plane's `super-admin.svc` kubeconfig and
+  impersonates the identity, like the remote HelmReleases. See
+  [organization repository](gitops.md#organization-repository).
 - **Keycloak clients outside the organization set stay manual.** The operator
   manages `aep-<org>-argocd`, `aep-change-<org>` and `aep-<org>-publisher`
   (see [Keycloak clients](operator.md#keycloak-clients)) only in Keycloak;

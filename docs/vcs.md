@@ -113,6 +113,17 @@ values. Argo receives `argocd/aep-corporate-vcs` with label
 allow-list boundary. Corporate CA roots are delivered to Argo CD's TLS
 ConfigMap. The workflow image must also trust corporate Git CA roots.
 
+## Organization repository
+
+`spec.gitops.repository` names a repository inside the same allow-list, for
+example `openchoreo` for `https://git.example.org/engineering/acme/openchoreo.git`;
+GitHub takes a single repository name. Flux clones it with the read
+credential, which the operator copies to `aep-gitops-<org>` in the management
+namespace of the organization's control plane cluster, with `ca.crt` from
+`caBundleSecretRef` when set. GitHub App installation tokens are refreshed
+there like the build credential. See
+[organization repository](gitops.md#organization-repository).
+
 ## In-platform builds
 
 `charts/aep-builds` runs builds in the organization's own workflow plane
