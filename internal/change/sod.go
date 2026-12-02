@@ -109,9 +109,13 @@ const (
 	// by a second person from the security on-call group.
 	RequireSecurityOnCall
 	RequireAIConditionalSecurity
+	RequirePlatform
 )
 
 func RequirementFor(spec api.ChangeRequestSpec) DecisionRequirement {
+	if spec.Operation == api.OperationAIBudgetChange {
+		return RequirePlatform
+	}
 	if spec.Operation == api.OperationModelPromote {
 		return RequireAIConditionalSecurity
 	}
@@ -147,6 +151,10 @@ func EligibleRole(spec api.ChangeRequestSpec, groups []string) (string, bool) {
 		return "", false
 	}
 	switch RequirementFor(spec) {
+	case RequirePlatform:
+		if HasGroup(groups, GroupPlatformTeam) {
+			return RolePlatform, true
+		}
 	case RequireSecurityOnCall:
 		if HasGroup(groups, GroupSecurityOnCall) {
 			return RoleSecurityOnCall, true

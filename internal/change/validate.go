@@ -47,6 +47,7 @@ type opRule struct {
 }
 
 var opRules = map[api.ChangeOperation]opRule{
+	api.OperationAIBudgetChange:      {kinds: []string{"AI"}, environment: true, self: true, desired: true, validateExtra: requireAIBudget},
 	api.OperationModelPromote:        {kinds: []string{"AI"}, environment: true, desired: true, validateExtra: requireModelRevision},
 	api.OperationModelRollback:       {kinds: []string{"AI"}, environment: true, desired: true, validateExtra: requireModelRevision},
 	api.OperationModelApprove:        {kinds: []string{"AI"}, environment: true, desired: true, validateExtra: requireModelApprove},

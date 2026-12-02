@@ -21,6 +21,9 @@ rules:
   - apiGroups: [aep.aenix.io]
     resources: [changerequests, organizations]
     verbs: [get, list, watch]
+  - apiGroups: [aep.aenix.io]
+    resources: [organizations]
+    verbs: [patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

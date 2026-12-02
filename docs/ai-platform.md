@@ -191,3 +191,15 @@ The EvaluationSchedule producer's optional namespace, endpoint and evaluation
 references are accepted with namespace/target confinement. The handler records
 a before snapshot, checks for stale targets, and applies with `aep-change`.
 Automatic creation/configuration of EvaluationSchedule remains pending.
+
+`ai-budget-change` targets the organization name with kind `AI` and a tier
+in `environment`. Desired fields are only `gpu` and/or `tokensMonthly`.
+Normal changes require the platform team. Standard changes require an explicit
+`aiBudgetStandard.<organization>.<tier>` entry in the change policy file, with
+per-class `gpu` ceilings and an optional decimal `tokensMonthly` ceiling. The
+same quota validator is used by the operator and change handler. The handler
+snapshots AI settings, quotas, profile and organization UID, replaces the
+requested budget fields with UID/resourceVersion preconditions, and preserves
+model/provider/guardrail policy. This requires the change controller's
+organization-patch capability; HTTP callers still cannot patch organizations
+directly through the change API.

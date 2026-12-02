@@ -31,9 +31,10 @@ type BackupConfig struct {
 	RetentionPolicy string `json:"retentionPolicy"`
 }
 type Config struct {
-	AIPromotion map[string]AIPromotionPolicy `json:"aiPromotion,omitempty"`
-	AI          *AIConfig                    `json:"ai,omitempty"`
-	Backup      *BackupConfig                `json:"backup,omitempty"`
+	AIBudgetStandard map[string]map[string]AIBudgetCeiling `json:"aiBudgetStandard,omitempty"`
+	AIPromotion      map[string]AIPromotionPolicy          `json:"aiPromotion,omitempty"`
+	AI               *AIConfig                             `json:"ai,omitempty"`
+	Backup           *BackupConfig                         `json:"backup,omitempty"`
 	// BackupPolicy names the operator-resolved schedule and class.
 	BackupPolicy string            `json:"backupPolicy,omitempty"`
 	Kinds        map[string]Limits `json:"kinds"`
@@ -64,6 +65,24 @@ func Load(path string) (Config, error) {
 	}
 	if c.BackupPolicy != "" && len(validation.IsDNS1123Subdomain(c.BackupPolicy)) > 0 {
 		return c, fmt.Errorf("invalid backupPolicy reference")
+	}
+	for org, tiers := range c.AIBudgetStandard {
+		if len(validation.IsDNS1123Label(org)) > 0 {
+			return c, fmt.Errorf("invalid standard AI budget organization")
+		}
+		for tier, limit := range tiers {
+			if tier != "nonprod" && tier != "prod" {
+				return c, fmt.Errorf("invalid standard AI budget tier")
+			}
+			if limit.TokensMonthly != "" && !amountPattern.MatchString(limit.TokensMonthly) {
+				return c, fmt.Errorf("invalid standard token ceiling")
+			}
+			for class, n := range limit.GPU {
+				if n < 0 || len(validation.IsDNS1123Label(class)) > 0 {
+					return c, fmt.Errorf("invalid standard GPU ceiling")
+				}
+			}
+		}
 	}
 	for org, p := range c.AIPromotion {
 		if len(validation.IsDNS1123Label(org)) > 0 {

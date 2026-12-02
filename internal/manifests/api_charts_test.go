@@ -66,11 +66,15 @@ func TestChangeChartRBAC(t *testing.T) {
 				}
 			} else if doc["kind"] == "ClusterRole" {
 				clusterRoles++
-				if len(role.Rules) != 1 || !slices.Equal(role.Rules[0].APIGroups, []string{"aep.aenix.io"}) ||
+				if len(role.Rules) != 2 || !slices.Equal(role.Rules[0].APIGroups, []string{"aep.aenix.io"}) ||
 					!slices.Equal(role.Rules[0].Resources, []string{"changerequests", "organizations"}) ||
 					!slices.Equal(role.Rules[0].Verbs, []string{"get", "list", "watch"}) {
-					t.Fatal("cluster permissions must only read ChangeRequests and Organizations")
+					t.Fatal("unexpected change-controller discovery permissions")
 				}
+				if !slices.Equal(role.Rules[1].APIGroups, []string{"aep.aenix.io"}) || !slices.Equal(role.Rules[1].Resources, []string{"organizations"}) || !slices.Equal(role.Rules[1].Verbs, []string{"patch"}) {
+					t.Fatal("budget writer must only patch Organizations")
+				}
+
 			} else {
 				roles++
 				if !slices.Contains([]string{"org-acme", "org-example", "change-leases"}, role.Namespace) {

@@ -11,6 +11,8 @@ import (
 // The second return value explains the decision for the audit trail.
 func StandardEligible(spec api.ChangeRequestSpec, history []api.ChangeRequest, cfg policy.Config) (bool, string) {
 	switch spec.Operation {
+	case api.OperationAIBudgetChange:
+		return standardAIBudget(spec, cfg)
 	case api.OperationModelRollback:
 		d, err := DesiredMap(spec)
 		if err != nil {

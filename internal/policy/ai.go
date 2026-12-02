@@ -63,3 +63,11 @@ func validateLLM(out map[string]any, a *AIConfig) (map[string]any, error) {
 	}
 	return out, nil
 }
+
+// AIBudgetCeiling limits pre-approved budget changes for one organization tier.
+type AIBudgetCeiling struct {
+	GPU           map[string]int64 `json:"gpu,omitempty"`
+	TokensMonthly string           `json:"tokensMonthly,omitempty"`
+}
+
+func ValidAIAmount(s string) bool { return amountPattern.MatchString(s) }
