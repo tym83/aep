@@ -231,7 +231,7 @@ components:
   schemas:
     Operation:
       type: string
-      enum: [promote, rollback, resource-update, resource-restore, credential-rotate, policy-exception, breakglass, organization-change, cluster-attach, machine-approve, machine-decommission, decommission]
+      enum: [apikey-revoke, promote, rollback, resource-update, resource-restore, credential-rotate, policy-exception, breakglass, organization-change, cluster-attach, machine-approve, machine-decommission, decommission]
     ChangeModel:
       type: string
       enum: [standard, normal, emergency]
@@ -246,7 +246,7 @@ components:
       type: object
       required: [kind, name]
       properties:
-        kind: { type: string, enum: [Component, Resource, Project, Organization, Cluster, Machine] }
+        kind: { type: string, enum: [Component, Resource, Project, Organization, Cluster, Machine, AI] }
         name: { type: string, minLength: 1, maxLength: 63 }
         project: { type: string, maxLength: 63, description: Required for Component and Resource targets. }
         environment: { type: string, maxLength: 63, description: Required for binding operations. }

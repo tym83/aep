@@ -11,6 +11,8 @@ import (
 // The second return value explains the decision for the audit trail.
 func StandardEligible(spec api.ChangeRequestSpec, history []api.ChangeRequest, cfg policy.Config) (bool, string) {
 	switch spec.Operation {
+	case api.OperationAPIKeyRevoke:
+		return true, "AI key revocation reduces access"
 	case api.OperationCredentialRotate:
 		return true, "credential rotation is a pre-approved standard change"
 	case api.OperationRollback:

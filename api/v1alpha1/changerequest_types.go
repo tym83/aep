@@ -7,10 +7,11 @@ import (
 
 // ChangeOperation is the typed operation a ChangeRequest asks for. Every
 // operation has its own desired-payload schema and handler.
-// +kubebuilder:validation:Enum=promote;rollback;resource-update;resource-restore;credential-rotate;policy-exception;breakglass;organization-change;cluster-attach;cluster-detach;machine-approve;machine-decommission;decommission
+// +kubebuilder:validation:Enum=apikey-revoke;promote;rollback;resource-update;resource-restore;credential-rotate;policy-exception;breakglass;organization-change;cluster-attach;cluster-detach;machine-approve;machine-decommission;decommission
 type ChangeOperation string
 
 const (
+	OperationAPIKeyRevoke        ChangeOperation = "apikey-revoke"
 	OperationPromote             ChangeOperation = "promote"
 	OperationRollback            ChangeOperation = "rollback"
 	OperationResourceUpdate      ChangeOperation = "resource-update"
@@ -68,7 +69,7 @@ func (p ChangePhase) Terminal() bool {
 // kind is derived from Kind: Component -> ReleaseBinding, Resource ->
 // ResourceReleaseBinding, Project -> ProjectReleaseBinding.
 type ChangeTarget struct {
-	// +kubebuilder:validation:Enum=Component;Resource;Project;Organization;Cluster;Machine
+	// +kubebuilder:validation:Enum=Component;Resource;Project;Organization;Cluster;Machine;AI
 	Kind string `json:"kind"`
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=63

@@ -188,6 +188,9 @@ func (h clusterAttachHandler) Apply(ctx context.Context, _ *ocapi.Client, cr *ap
 	return Result{Executed: e == nil, Message: "external cluster assignment recorded"}, e
 }
 func (r *Reconciler) handler(op api.ChangeOperation) Handler {
+	if op == api.OperationAPIKeyRevoke {
+		return aiKeyRevokeHandler{r.Client}
+	}
 	if op == api.OperationClusterDetach {
 		return clusterDetachHandler{clusterAttachHandler{r.Client}}
 	}

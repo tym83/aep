@@ -128,8 +128,8 @@ The connection Secret contains `base_url`, `model`, and `api_key`. The bridge
 writes the first two; cozyai alone writes key material using the APIKey UID
 ownership annotation. The bridge never reads that material. Key parameters are
 immutable after binding. Production deletion retains both the APIKey (marked
-`aep.aenix.io/orphaned`) and its Secret. Revocation/rotation through approved
-changes is still pending; deleting a retained claim does not revoke access.
+`aep.aenix.io/orphaned`) and its Secret. Revocation is described below; rotation remains pending. Deleting a retained
+claim does not revoke access.
 
 `cozystack-bucket` uses Cozystack's native Bucket app, with one declared user
 and optional object locking. It returns `endpoint` (HTTPS), `accessKey`,
@@ -144,3 +144,14 @@ native Qdrant app with the usual tier sizing bounds and returns `endpoint` and
 fails closed until Cozystack supplies that projection. AEP does not grant the
 bridge unrestricted management Secret reads as a workaround. Both apps and
 their connection schemas have unit coverage; live delivery is not verified.
+
+`apikey-revoke` is now executable as a standard change: target kind `AI`,
+target name equal to the APIKey name, environment `prod` or `nonprod`, and
+`desired: {uid: <APIKey UID>}`. The handler captures a before snapshot and
+rejects a changed or replaced target. It applies an expired timestamp and a
+bridge revocation marker with field manager `aep-change`, then waits until
+cozyai reports the current generation Expired. The APIKey stays as a tombstone;
+the retained connection Secret is not read or modified. Revocation has no
+rollback: issue a new key instead. The operator binds the change controller's
+limited `get, patch` APIKey role in each tier namespace. Rotation and key
+issuance through ChangeRequests remain unimplemented.

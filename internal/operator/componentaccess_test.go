@@ -67,7 +67,11 @@ func TestComponentAccessGrantsChangeAndMCP(t *testing.T) {
 		if ref, _, _ := unstructured.NestedString(u.Object, "roleRef", "name"); ref != "aep-system-cozystack-mcp-tenant" {
 			t.Fatalf("%s mcp bound to %s", ns, ref)
 		}
-		if names := rbacNames(t, mgmt, "rolebindings", ns); len(names) != 1 {
+		ai := roleBinding(t, mgmt, ns, "aep:aep-system-aep-change-ai-controller")
+		if ref, _, _ := unstructured.NestedString(ai.Object, "roleRef", "name"); ref != "aep-system-aep-change-ai-controller" {
+			t.Fatal(ref)
+		}
+		if names := rbacNames(t, mgmt, "rolebindings", ns); len(names) != 2 {
 			t.Fatalf("%s bindings %v", ns, names)
 		}
 	}

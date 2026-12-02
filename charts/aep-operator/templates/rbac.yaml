@@ -111,6 +111,7 @@ rules:
   {{- $ca := include "aep.componentAccess" . | fromJson }}
   {{- $bindable := list }}
   {{- with $ca.changeRelease }}
+  {{- $bindable = append $bindable (printf "%s-%s-ai-controller" $ca.changeNamespace .) }}
   {{- $bindable = append $bindable (printf "%s-%s-org-api" $ca.changeNamespace .) }}
   {{- $bindable = append $bindable (printf "%s-%s-org-controller" $ca.changeNamespace .) }}
   {{- if $ca.changeGitOps }}

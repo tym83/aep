@@ -61,7 +61,7 @@ func (RecordOnlyGranter) Grant(context.Context, *api.ChangeRequest) (bool, error
 
 func Implemented(op api.ChangeOperation) bool {
 	switch op {
-	case api.OperationClusterAttach, api.OperationClusterDetach, api.OperationPromote, api.OperationRollback, api.OperationResourceUpdate, api.OperationDecommission, api.OperationBreakglass:
+	case api.OperationAPIKeyRevoke, api.OperationClusterAttach, api.OperationClusterDetach, api.OperationPromote, api.OperationRollback, api.OperationResourceUpdate, api.OperationDecommission, api.OperationBreakglass:
 		return true
 	}
 	return false
@@ -69,6 +69,8 @@ func Implemented(op api.ChangeOperation) bool {
 
 func HandlerFor(op api.ChangeOperation, g Granter) Handler {
 	switch op {
+	case api.OperationAPIKeyRevoke:
+		return aiKeyRevokeHandler{}
 	case api.OperationPromote, api.OperationRollback:
 		return releaseHandler{}
 	case api.OperationResourceUpdate:

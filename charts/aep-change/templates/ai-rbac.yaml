@@ -1,0 +1,9 @@
+# Bound by the operator only in each organization's tier namespaces.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Release.Namespace }}-{{ .Release.Name }}-ai-controller
+rules:
+  - apiGroups: [ai.aenix.io]
+    resources: [apikeys]
+    verbs: [get, patch]
