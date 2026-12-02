@@ -38,3 +38,9 @@ spec:
     groupPath: engineering/acme
     credentialsSecretRef: {name: acme-vcs}
     readCredentialsSecretRef: {name: acme-vcs-read}
+  # The organization repository (../../organization): Flux applies it to the
+  # acme namespace on the control plane, non-production only.
+  gitops:
+    repository: openchoreo
+    branch: main
+    path: ./

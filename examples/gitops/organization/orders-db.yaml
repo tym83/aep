@@ -1,0 +1,29 @@
+apiVersion: openchoreo.dev/v1alpha1
+kind: Resource
+metadata:
+  name: orders-db
+spec:
+  owner:
+    projectName: payments
+  type:
+    kind: ClusterResourceType
+    name: cozystack-postgres
+  parameters:
+    version: v17
+    database: orders
+    username: orders
+---
+# The binding stays pending until resourceRelease names the first
+# ResourceRelease the controller cut; set it here to pin dev to that release.
+apiVersion: openchoreo.dev/v1alpha1
+kind: ResourceReleaseBinding
+metadata:
+  name: orders-db-dev
+spec:
+  owner:
+    projectName: payments
+    resourceName: orders-db
+  environment: dev
+  resourceTypeEnvironmentConfigs:
+    resourcesPreset: t1.small
+    size: 2Gi
