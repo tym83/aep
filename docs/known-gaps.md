@@ -28,8 +28,19 @@
   but the `aep-mcp` NetworkPolicy admits SRE agents only from the `aep-<org>`
   namespaces in its `organizations` list, and the ITSM bridge is one Helm
   release per organization whose Roles in `tenant-<org>` and
-  `tenant-<org>-<tier>` come from that release's values. After an organization
-  is recreated, its ITSM bridge release must be upgraded to restore those Roles.
+  `tenant-<org>-<tier>` come from that release's values. The
+  [platform repository](gitops.md) keeps both in Git next to the
+  Organization, and Flux drift detection restores the bridge Roles after an
+  organization is recreated; with releases installed by hand, the ITSM bridge
+  release must be upgraded to restore them.
+- **Git-driven operation leaves a few steps outside Git.** The platform
+  repository needs its Git credentials and SOPS key created by hand, the fleet
+  chart PVC is staged and each external cluster is joined with `aep-fleet join`
+  outside Flux, and Organizations and ControlPlanes are deleted explicitly
+  rather than pruned. A Git-driven cluster assignment records no approval in
+  the cluster: its separation of duties is the repository's branch protection
+  and CODEOWNERS, which AEP cannot verify. See
+  [what stays manual](gitops.md#what-stays-manual).
 - **Keycloak clients outside the organization set stay manual.** The operator
   manages `aep-<org>-argocd`, `aep-change-<org>` and `aep-<org>-publisher`
   (see [Keycloak clients](operator.md#keycloak-clients)) only in Keycloak;

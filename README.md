@@ -9,6 +9,8 @@ The stage 1 operator provisions organization tenants, application clusters, data
 planes, bridges and access on an existing Cozystack/OpenChoreo installation.
 See [the operator guide](docs/operator.md) for installation, flags, prerequisites
 and the explicit limitations of this stage.
+To run the platform from a Git repository with Flux, see the
+[platform repository](docs/gitops.md).
 
 See [AEP component types](docs/component-types.md) for the restricted-compliant
 service, worker, cron and migration golden paths installed on aep-cp.

@@ -39,7 +39,12 @@ These compensating controls are approval evidence, not automatically discovered.
 The change controller creates the assignment idempotently. A different change
 cannot silently replace it. The registrar and bootstrap CLI independently read
 the applied change, compare its complete desired assignment and evaluate SoD.
-Only the change controller receives create access to ExternalCluster. Do not
+Only the change controller receives create access to change-backed
+ExternalClusters. A [platform repository](gitops.md#external-clusters-from-git)
+can instead hold assignments with `source: GitOps`, approved by protected-branch
+review; only the service accounts in the operator value
+`fleet.gitops.serviceAccounts` may write those, and the admission policy keeps
+them away from change-backed assignments. Do not
 bind tenant users to its write/status permissions or allow them to mutate
 ChangeRequest status outside the authenticated change API. As with the existing
 change service, cluster administrators are inside the Tier-0 trust boundary.
@@ -138,7 +143,8 @@ service credential transport remain a separate integration.
 
 ## Join
 
-After the change becomes Applied and the registrar creates the hub namespace:
+After the change becomes Applied (or Flux has applied a GitOps assignment) and
+the registrar creates the hub namespace:
 
 ```sh
 aep-fleet join --management-config ./management.conf --hub-config ./hub.conf \
@@ -163,7 +169,8 @@ a warning event, and retries never approve a second CSR.
 
 ## Detach and verification
 
-Detach uses the approved operation and ordered cleanup described below.
+Detach uses the approved operation and ordered cleanup described below. A
+GitOps assignment is detached by removing its file from the platform repository.
 
 Local checks cover approval bypasses, idempotency, assignment tampering, CSR
 identity, leaf trust/lifetime, stale readiness and pinned Helm rendering:

@@ -1,6 +1,9 @@
 # Install the AEP management services
 
 For disconnected installation and upgrades, follow [airgap.md](airgap.md) first.
+To install and upgrade everything below from a Git repository with Flux
+instead of Helm commands, use the [platform repository](gitops.md); this
+guide still describes the values and prerequisites it relies on.
 
 Run these commands from the repository root with kubectl and Helm pointed at the
 **Cozystack management cluster**. This guide installs the organization operator,

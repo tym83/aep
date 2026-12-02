@@ -37,7 +37,10 @@ webhook or a bot token.
 
 Run one active process per organization and adapter. The chart fixes one
 replica and uses `Recreate`; do not start a second process on the same state.
-Use a dedicated namespace per organization. A configuration example:
+Use a dedicated namespace per organization. With the
+[platform repository](gitops.md), each organization's bridge is a HelmRelease
+in `itsm/` and its credentials Secret lives in `secrets/`, so adding an
+organization's bridge is a merge request. A configuration example:
 
 ```json
 {
