@@ -256,6 +256,10 @@ func (s *Source) process(ctx context.Context, o *api.Organization, repo *Reposit
 	if e != nil {
 		return s.reject(ctx, repo, mr, doneKey, res, "invalid production file: "+e.Error())
 	}
+	// Commit statuses are optional; the log is the record without them.
+	for _, sk := range skipped {
+		s.logSkipped(o.Name, mr, sk.Key, sk.File, sk.Reason)
+	}
 	if len(planned) == 0 {
 		s.feedback(ctx, repo, mr.MergeSHA, statusContext, StatusSuccess, "no production change: "+skipSummary(skipped))
 		s.markDone(doneKey)
@@ -288,6 +292,7 @@ func (s *Source) process(ctx context.Context, o *api.Organization, repo *Reposit
 			errs = errors.Join(errs, e)
 		case reason != "":
 			res.Skipped = append(res.Skipped, Skipped{Key: p.Key, File: p.File, Reason: reason})
+			s.logSkipped(o.Name, mr, p.Key, p.File, reason)
 			s.feedback(ctx, repo, mr.MergeSHA, statusContext+"/"+p.Key, StatusFailure, reason)
 		case name != "":
 			res.Created = append(res.Created, name)
@@ -305,6 +310,11 @@ func (s *Source) reject(ctx context.Context, repo *Repository, mr MergeRequest, 
 	s.feedback(ctx, repo, mr.MergeSHA, statusContext, StatusFailure, reason)
 	s.markDone(doneKey)
 	return res, nil
+}
+
+// logSkipped records why an entry of a merge request yields no change.
+func (s *Source) logSkipped(org string, mr MergeRequest, entry, file, reason string) {
+	s.log().Info("production entry skipped", "organization", org, "mergeRequest", mr.URL, "entry", entry, "file", file, "reason", reason)
 }
 
 func skipSummary(skipped []Skipped) string {

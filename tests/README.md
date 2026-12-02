@@ -166,6 +166,54 @@ Missing tier kubeconfigs skip this optional subtest; missing management config
 skips only the kubectl portion. A full scenario 10 run requires all optional
 inputs and MCP plus browser execution; skipped checks are not passes.
 
+## Organization repository and OpenBao journeys
+
+Two optional sections of the configuration add journeys that run as their own
+tests, `TestGitOps` and `TestSecrets`, and skip when the section is absent
+(see the commented keys in [config.example.yaml](e2e/config.example.yaml)).
+They do not need the fixtures of `TestAcceptance`, so they can run alone:
+
+```sh
+go test -v -count=1 -tags e2e ./tests/e2e -run 'TestGitOps|TestSecrets' -config /private/path/config.yaml
+```
+
+`TestGitOps` works on the organization repository through the GitLab API with
+the developer's and approver's tokens and reads the Organization's
+`GitOpsReady` condition and ChangeRequests with `managementKubeconfig`:
+
+- a run-named SecretReference committed to the branch appears on the control
+  plane once `GitOpsReady` reports that commit, and is pruned after the file
+  is removed;
+- a run-named production ReleaseBinding fails the Kustomization with
+  "Production goes through change requests", is never created, and the
+  commit is reverted;
+- a merge request by the developer that moves the configured component's
+  production release, approved by the approver and merged, becomes the
+  ChangeRequest named after the merge commit, with the merge request as VCS
+  source, the author as requester and one `vcs` approval, and is Applied. If
+  the release is not bound in `stageEnvironment`, the journey first changes
+  `stageBindingFile` and waits for Flux. The component's production release
+  therefore alternates between its two newest releases from run to run;
+- redelivering that merge event from GitLab creates no second ChangeRequest,
+  and a delivery with a wrong token returns 401;
+- the same merge request approved only by its author yields a Pending change
+  that leaves production untouched; cleanup rejects it through the decision
+  API as the approver;
+- a ChangeRequest with a VCS source created by the management administrator
+  (server-side dry run) is denied by the `-vcs-source` admission policy.
+
+Files the run adds are removed by a commit that waits until Flux applies it;
+merge request branches are deleted and unmerged merge requests closed.
+ChangeRequests stay as audit records. Token values never reach the log.
+
+`TestSecrets` signs in to OpenBao with the OIDC method without a browser: it
+requests the identity provider URL for the loopback redirect, submits the
+login form with the password from `passwordsFile`, and completes the callback
+with the returned code and state. The developer writes and reads a run-named
+key in the nonprod mount and is denied in prod; the auditor lists the key but
+cannot read or write values. Cleanup deletes the key's metadata, as the
+platform user when the developer may not.
+
 ## Manual CI
 
 The workflow is `workflow_dispatch` only. Configure the protected `acceptance`

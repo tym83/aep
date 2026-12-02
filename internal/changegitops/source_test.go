@@ -471,3 +471,28 @@ func TestFinalPhaseIsReported(t *testing.T) {
 		t.Fatalf("statuses %v", h.vcs.statuses)
 	}
 }
+
+func TestModelOnlyChangeIsLoggedWithoutFeedback(t *testing.T) {
+	h := newHarness(t, "gitlab")
+	if e := h.client.Delete(context.Background(), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "tenant-acme", Name: FeedbackSecretName}}); e != nil {
+		t.Fatal(e)
+	}
+	standard := []byte(strings.Replace(string(release("api-1")), "releaseName: api-1", "releaseName: api-1\n  model: standard", 1))
+	h.vcs.files[headSHA]["production/shop.yaml"] = string(standard)
+	h.vcs.files[mergeSHA]["production/shop.yaml"] = string(standard)
+	var buf bytes.Buffer
+	h.source.Log = slog.New(slog.NewTextHandler(&buf, nil))
+	res, e := h.source.ProcessMergeRequest(context.Background(), "acme", "7")
+	if e != nil || len(res.Created) != 0 || len(res.Skipped) != 1 {
+		t.Fatalf("result %+v: %v", res, e)
+	}
+	out := buf.String()
+	for _, want := range []string{"level=INFO", "production entry skipped", "organization=acme", "merge_requests/7", "entry=Component/shop/api/prod", "only the model or window changed"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("log lacks %q: %s", want, out)
+		}
+	}
+	if strings.Contains(out, readToken) || len(h.vcs.statuses) != 0 {
+		t.Fatalf("log %s statuses %v", out, h.vcs.statuses)
+	}
+}
