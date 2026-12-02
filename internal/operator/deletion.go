@@ -136,6 +136,9 @@ func (s *session) delete(ctx context.Context) error {
 	if e = s.deleteSecretBackend(ctx); e != nil {
 		return e
 	}
+	if e = s.deleteKeycloakClients(ctx); e != nil {
+		return e
+	}
 	for i := len(Tiers(s.o)) - 1; i >= 0; i-- {
 		t := Tiers(s.o)[i]
 		ns := TenantNamespace(s.o.Name, t)

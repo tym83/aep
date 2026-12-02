@@ -49,18 +49,22 @@ ACME directory to have cert-manager in the tier cluster issue the certificate
 over HTTP-01 (ClusterIssuer `aep-argocd-acme`); otherwise the tier ingress
 serves its default certificate.
 
-Configure the existing Keycloak URL and realm. In that realm, provision a
-confidential client `aep-<organization>-argocd`, authorization-code flow,
-redirect URI `https://<hostname>/auth/callback`, and a `groups` claim containing
-flat names or full paths (`/aep-...`); both are mapped. Store its secret as `clientSecret`
-in `argocd-<organization>-oidc` in the operator management namespace. Client
-creation and the Keycloak groups mapper are administrator prerequisites; this
-change does not assume permission to administer customer identity clients.
+Configure the existing Keycloak URL and realm. Argo CD signs in through the
+confidential client `aep-<organization>-argocd` (authorization-code flow,
+redirect URI `https://<hostname>/auth/callback`, a `groups` claim with flat
+names or full paths `/aep-...`; both are mapped), whose secret is read from key
+`clientSecret` of `argocd-<organization>-oidc` in the operator management
+namespace. With the Keycloak integration and client management enabled
+(`keycloak.enabled`, `keycloak.manageClients`, the default), the operator
+creates or adopts that client, gives it the realm `groups` client scope, writes
+the Secret and deletes the client when Argo CD is disabled; see
+[Keycloak clients](operator.md#keycloak-clients). Otherwise an administrator
+provisions the client, the groups claim and the Secret by hand.
 When Keycloak uses a private CA, add PEM `rootCA` to this OIDC Secret; the
-operator includes it in Argo OIDC configuration. With Keycloak integration enabled,
-the operator creates project developer groups as Projects appear. Realm group
-administrators assign memberships; client creation and mapper administration remain
-manual. Without integration enabled, administrators create these groups themselves.
+operator keeps that key and includes it in Argo OIDC configuration. With Keycloak
+integration enabled, the operator also creates project developer groups as
+Projects appear; realm group administrators assign memberships. Without
+integration enabled, administrators create these groups themselves.
 The operator copies this credential only to the restricted `argocd` namespace.
 Local admin and exec are disabled. Dex and notifications are disabled;
 ApplicationSet is scaled to zero.

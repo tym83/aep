@@ -33,6 +33,10 @@ keycloak:
   idpAlias: ""
   # Claim (OIDC) or attribute (SAML) of that provider carrying group names.
   idpGroupsClaim: groups
+  # Create, adopt and delete the per-organization clients aep-<org>-argocd,
+  # aep-change-<org> and aep-<org>-publisher and write their credential
+  # Secrets; the Keycloak account then needs manage-clients in the realm.
+  manageClients: true
 
 # Per-organization access of AEP components, derived from Organization
 # objects: the operator binds the ClusterRoles these charts ship in every

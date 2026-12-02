@@ -174,7 +174,13 @@ one release.
 
 Tokens for the OpenChoreo API are client-credentials of `aep-change-<org>`,
 cached per credential set; rotating the Secret takes effect on the next
-reconcile without a restart.
+reconcile without a restart. With the operator's Keycloak integration and
+client management enabled, the operator creates that client and writes the
+Secret (`--change-secret-name-template` in `tenant-<org>`, keys `client-id`,
+`client-secret`, `token-url`) for every Organization while `--change-release`
+is set, and deletes both with the Organization; see
+[Keycloak clients](operator.md#keycloak-clients). Without it, create the
+client (confidential, service accounts only) and the Secret by hand.
 
 ## Failure modes
 

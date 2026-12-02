@@ -140,8 +140,12 @@ namespaces instead of restricted; privileged pods and host access stay denied.
 The workflow plane's secret store must also expose, next to the build
 credential, the Secrets named by `storeSecrets`: `registry-push`
 (`.dockerconfigjson` of the organization's Harbor push robot) and
-`workload-publisher` (key `client-secret`). Provision the robot and the
-publisher client outside AEP.
+`workload-publisher` (key `client-secret`). Provision the robot outside AEP.
+With the operator's Keycloak client management, the operator creates the
+`aep-<org>-publisher` client and writes `workload-publisher` to `aep-system` of
+the nonprod cluster, next to the build credential (see
+[Keycloak clients](operator.md#keycloak-clients)); otherwise provision both by
+hand.
 
 Environments pull from the organization's registry project with a separate
 pull robot. Store it as a `kubernetes.io/dockerconfigjson` Secret in the

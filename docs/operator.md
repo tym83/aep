@@ -72,15 +72,17 @@ values for these flags.
 
 Each organization receives an owned `aep-workload-publisher` AuthzRoleBinding in
 its namespace, mapping `client_id=aep-<org>-publisher` to the existing
-`ClusterAuthzRole/workload-publisher`. Provision that distinct IdP client and its
-credentials separately; the operator does not create publisher clients in the IdP.
+`ClusterAuthzRole/workload-publisher`. With the Keycloak integration the operator
+creates that client for build organizations; see
+[Keycloak clients](#keycloak-clients).
 
 The change controller acts in protected environments through its own identity.
 The operator creates `AuthzRole/aep-change-executor` (read access plus create,
 update and delete of release bindings in every environment of the organization)
 and binds it to `client_id=aep-change-<org>`, the change service's default
-client ID template. Provision this client in the IdP and store its credentials
-in the `aep-change-<org>` Secret; no user group receives these rights in
+client ID template. With the Keycloak integration the operator creates this
+client and its `aep-change-<org>` Secret (see [Keycloak clients](#keycloak-clients));
+otherwise provision both by hand. No user group receives these rights in
 protected environments.
 
 Configure Keycloak as OIDC IdP
@@ -210,6 +212,9 @@ for future accounting integrations, not billing implementation.
    rights, and, with `--keycloak-idp-alias`, map the `spec.access` external groups
    into them. Every part is idempotent and reported by `AccessReady`. See
    [organization user access](#organization-user-access).
+   With `--keycloak-manage-clients` (default on), also create the
+   organization's Keycloak clients and write their credential Secrets,
+   reported by `KeycloakClientsReady`; see [Keycloak clients](#keycloak-clients).
 10. Install External Secrets Operator in every tier cluster and, on a managed
     control plane, the `default` ClusterSecretStore that OpenChoreo
     SecretReferences resolve through (`SecretStoreReady`, see
@@ -289,6 +294,62 @@ realm, so it needs `CustomConfig` for an AEP realm. The management operator
 needs `bind` on `cozy:tenant:view|use|admin` and `cozy:tenant:dashboard`; the
 chart grants exactly these.
 
+## Keycloak clients
+
+With `--keycloak-enabled` and `--keycloak-manage-clients` (chart
+`keycloak.manageClients`, default `true`), the operator also manages the
+per-organization OIDC clients in the configured realm, so a new Organization
+needs no client provisioning by hand. A client exists only while its feature is
+on for the organization:
+
+| Client | Created when | Settings | Credentials written to |
+|---|---|---|---|
+| `aep-<org>-argocd` | `spec.tiers.nonprod.argocd.enabled` | Confidential, authorization-code flow only, redirect URI `https://<Argo CD host>/auth/callback`, default client scope `groups` | Management Secret `<operator namespace>/argocd-<org>-oidc`, key `clientSecret` |
+| `aep-change-<org>` | `--change-release` is set | Confidential, client-credentials grant only (service account), no other flows | Management Secret `tenant-<org>/<--change-secret-name-template>`, keys `client-id`, `client-secret`, `token-url` |
+| `aep-<org>-publisher` | `spec.vcs` is set (the build organizations) | Same as `aep-change-<org>` | Secret `aep-system/workload-publisher` in the nonprod cluster, keys `client-id`, `client-secret`, read by the workflow plane's store as `storeSecrets.publisher` |
+
+The two OpenChoreo clients are created exactly as the stand provisions them:
+the OpenChoreo API authorizes them only by the `client_id` claim of their
+client-credentials tokens, which the operator binds in the
+`aep-change-executor` and `aep-workload-publisher` AuthzRoleBindings, so they
+need no roles, scopes or audience. Keycloak 26 or newer emits `client_id` in
+service-account tokens.
+
+Argo CD requests the `groups` scope, and Keycloak rejects scopes a client does
+not have. The operator therefore assigns the realm client scope `groups` to the
+Argo CD client, creating it with a group membership mapper (claim `groups`,
+names without full path) when the realm has none. That scope is shared by the
+realm and is never deleted. When an existing `groups` scope does not emit the
+claim, the client receives its own group membership mapper.
+
+Secrets are never regenerated. Keycloak generates a client's secret at
+creation; on every reconciliation the operator reads it back and writes it to
+the consumer's Secret, so rotating it in Keycloak propagates on the next pass.
+Secrets carry the owner label and `aep.aenix.io/keycloak-client=<client ID>`;
+keys the operator does not write, such as a `rootCA` added to the Argo CD
+Secret, are kept. No secret value is logged or put in a condition.
+
+Ownership is the client attribute `aep.aenix.io/organization=<org>`. An
+existing client with the same client ID and no such attribute, such as one made
+by hand before this release, is adopted: the operator sets the attribute and the
+settings above but keeps its secret, other attributes and mappers. The same
+applies to a hand-made consumer Secret without an owner label. A client whose
+attribute names another organization is refused with a `KeycloakClientsReady`
+error. When a feature is switched off, or the Organization is deleted, the
+operator deletes the clients it owns and the owned credential Secrets; it never
+deletes a client without its attribute.
+
+`KeycloakClientsReady` does not block the other steps, but a failure keeps the
+Organization `Pending`. With client management off the condition is True and
+says so; clients and Secrets are then provisioned by hand as before.
+
+The Keycloak account of `--keycloak-credentials-secret` signs in to the master
+realm. Besides `manage-users` (groups) and `manage-identity-providers`
+(federation mappers), client management needs `manage-clients` and
+`view-clients` on the managed realm (roles of its `<realm>-realm` client in the
+master realm, or of `realm-management` for an account of the realm itself).
+`manage-clients` also covers creating the `groups` client scope.
+
 ## Component access
 
 AEP components that run once per management cluster need rights in every
@@ -348,6 +409,7 @@ the API server refuses the binding (`bind` missing).
 | `--keycloak-credentials-secret` | Required when enabled; management `namespace/name`, keys `username`, `password` |
 | `--keycloak-idp-alias` | Empty: no federation mapping. Alias of the realm's OIDC (`oidc`, `keycloak-oidc`) or SAML identity provider whose external groups `spec.access` lists; requires `--keycloak-enabled` |
 | `--keycloak-idp-groups-claim` | `groups`; the provider's claim (OIDC) or attribute (SAML) carrying external group names |
+| `--keycloak-manage-clients` | `true`; with `--keycloak-enabled`, manage the per-organization Keycloak clients and their credential Secrets (chart `keycloak.manageClients`), see [Keycloak clients](#keycloak-clients) |
 
 Local execution still needs routes to the internal tier API Service addresses;
 `super-admin.svc` does not work from an ordinary laptop without network access.
@@ -405,8 +467,9 @@ charts; they depend on `aep-cp-openchoreo-control-plane`. Build organizations
 are the Organizations on this control plane that have `spec.vcs` (the build
 credential source, see [VCS](vcs.md#in-platform-builds)) and whose OpenChoreo
 namespace exists on aep-cp; Organization changes update the lists. The nonprod
-WorkflowPlane, its secret store, the registry push robot and the publisher
-client stay prerequisites. `builds.publisherClientIDTemplate` (Go template with
+WorkflowPlane, its secret store and the registry push robot stay
+prerequisites; the publisher client is one too unless the operator manages
+[Keycloak clients](#keycloak-clients). `builds.publisherClientIDTemplate` (Go template with
 `.Organization`) may render the chart default `aep-<org>-publisher` or one ID
 shared by all build organizations: the chart takes a single override.
 
@@ -617,8 +680,10 @@ Stop user writes before confirming deletion. Stage 1 does not provide an atomic
 cross-cluster write freeze; the deletion preflight is not a transaction. Deletion
 removes the user access RoleBindings in `tenant-<org>` and `cozy-public` and the
 component access Role and RoleBindings in `tenant-<org>`; those in tier
-namespaces and clusters go with them. Keycloak groups and identity provider
-mappers remain for audit and cleanup by an administrator.
+namespaces and clusters go with them. With client management, the owned
+Keycloak clients are deleted too; an unreachable Keycloak holds deletion until
+it answers or client management is switched off. Keycloak groups and identity
+provider mappers remain for audit and cleanup by an administrator.
 
 If an operator token expires during a long outage, remove only the matching owned
 `operator-access-<org>-<tier>` Secret to explicitly request super-admin bootstrap
