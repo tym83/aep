@@ -226,13 +226,13 @@ artifacts:
   ref: oci://ghcr.io/tym83/aep/charts/aep-llm
   signature: required-at-publish
   version: 0.1.3
-- digest: sha256:09bf86cf534850ace7759f39b23d9da678dc96edb63c92a4e2aecc584eabd258
+- digest: sha256:77bdd18cb8e3ec91e6c511d62a22e47ebc8afd3e500f7e1f4e039139993e07dd
   kind: chart
   layout: release/artifacts
   ref: oci://ghcr.io/tym83/aep/charts/aep-mcp
   signature: required-at-publish
   version: 0.1.5
-- digest: sha256:edff1b9cccd9af72c73fb817cdcba83dec1197904ffb386e79fbeca5919937af
+- digest: sha256:943349b799d17d7cc0735c4c05145a389e32e66e7ab8ab83a8d2e15f8527edb6
   kind: chart
   layout: release/artifacts
   ref: oci://ghcr.io/tym83/aep/charts/aep-operator
@@ -244,7 +244,7 @@ artifacts:
   ref: oci://ghcr.io/tym83/aep/charts/aep-read-api
   signature: required-at-publish
   version: 0.1.5
-- digest: sha256:49b591d432c83372a797d6c4b56e9a34652973bb4ca93437ddca48dfa8c85052
+- digest: sha256:552631c2102739ed0ceced40cd410532fa0fd73ac14beda9bbfb45af42f81189
   kind: chart
   layout: release/artifacts
   ref: oci://ghcr.io/tym83/aep/charts/aep-sre-agent
@@ -385,5 +385,5 @@ artifacts:
   ref: registry.k8s.io/kubectl
   signature: sha256:77ca989196efec4180f9ece74600f78388bf5dc6b514f0f26a7ecee0562ab8e8
   version: v1.36.0
-inputs: 35bb50cd43d6cae1932686ec22968c5934ab58cb5b56cc1d757b58af35d30ef6
+inputs: b2ee9248f807db25a336677511f852c93f0cda2124a42077c6e9d53dfff749c0
 schema: 1
