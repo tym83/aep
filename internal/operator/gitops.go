@@ -70,9 +70,13 @@ const GitOpsIgnore = `# Flux defaults
 `
 
 // GitOpsResources are the OpenChoreo resources the organization repository
-// may manage: what a developer creates through the OpenChoreo API, and the
-// release bindings, which admission limits to non-production environments.
-var GitOpsResources = []string{"projects", "components", "workloads", "resources", "releasebindings", "resourcereleasebindings", "projectreleasebindings", "endpointreleasebindings"}
+// may manage: what a developer creates through the OpenChoreo API, the
+// release bindings, which admission limits to non-production environments,
+// and SecretReferences, which name keys of the tier's OpenBao mount and never
+// carry a value. A component that consumes a reference reaches production
+// only through an approved change request, and the organization policies
+// keep the operator's references and the VCS keys out of reach.
+var GitOpsResources = []string{"projects", "components", "workloads", "resources", "releasebindings", "resourcereleasebindings", "projectreleasebindings", "endpointreleasebindings", "secretreferences"}
 
 // gitOpsBindingResources select an environment in spec.environment.
 var gitOpsBindingResources = []string{"releasebindings", "resourcereleasebindings", "projectreleasebindings", "endpointreleasebindings"}
@@ -182,12 +186,20 @@ func GitOpsAdmission(o *api.Organization, identity string) []*unstructured.Unstr
 	}{
 		{"gitops-kinds", []string{"*"}, []string{"*"}, []string{"*"}, M{
 			"expression": "request.resource.group == 'openchoreo.dev' && request.resource.resource in " + string(kinds) + " && request.namespace == " + string(ns),
-			"message":    "The organization repository may manage only projects, components, workloads, resources and their release bindings in namespace " + o.Name + ".",
+			"message":    "The organization repository may manage only projects, components, workloads, resources, their release bindings and secret references in namespace " + o.Name + ".",
 			"reason":     "Forbidden",
 		}},
 		{"gitops-bindings", []string{"openchoreo.dev"}, []string{"v1alpha1"}, gitOpsBindingResources, M{
 			"expression": "(object == null || object.spec.environment in " + string(envJSON) + ") && (oldObject == null || oldObject.spec.environment in " + string(envJSON) + ")",
 			"message":    "Production goes through change requests: the organization repository may bind only the non-production environments " + strings.Join(envs, ", ") + ".",
+			"reason":     "Forbidden",
+		}},
+		// Data planes resolve references through ClusterSecretStore default,
+		// the tier's OpenBao mount. Other planes have other stores, such as
+		// the workflow plane's store of operator credentials.
+		{"gitops-secretreferences", []string{"openchoreo.dev"}, []string{"v1alpha1"}, []string{"secretreferences"}, M{
+			"expression": "object == null || !has(object.spec.targetPlane) || object.spec.targetPlane.kind in ['DataPlane', 'ClusterDataPlane']",
+			"message":    "Secret references from the organization repository resolve in data planes only: spec.targetPlane may name a DataPlane or ClusterDataPlane.",
 			"reason":     "Forbidden",
 		}},
 		{"gitops-autodeploy", []string{"openchoreo.dev"}, []string{"v1alpha1"}, []string{"components"}, M{

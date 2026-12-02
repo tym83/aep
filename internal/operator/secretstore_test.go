@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -286,5 +287,44 @@ func TestSecretStoreContract(t *testing.T) {
 	if !reflect.DeepEqual(scoped, []any{rule("", []string{"serviceaccounts"}, []string{"create"}),
 		M{"apiGroups": []any{""}, "resources": []any{"serviceaccounts"}, "resourceNames": []any{SecretStoreAccount}, "verbs": []any{"get", "patch"}}}) {
 		t.Fatal(scoped)
+	}
+}
+
+// Once the ControlPlane has configured OIDC sign-in, the Organization binds
+// its Keycloak groups to its tier policies, before the stores are Ready, and
+// removes the roles with its secret backend.
+func TestSecretStorePeopleRoles(t *testing.T) {
+	f := newStoreFixture(t)
+	ctx := t.Context()
+	f.markESOAfterFirstPass()
+	f.expect("waiting for nonprod ClusterSecretStore default Ready")
+	if _, _, _, writes := f.bao.state(); writes["auth/oidc/role/aep-acme-developer"] != nil {
+		t.Fatal("roles created without the OIDC auth method")
+	}
+	f.bao.mu.Lock()
+	f.bao.auths["oidc/"] = M{"type": "oidc"}
+	f.bao.mu.Unlock()
+	f.expect("waiting for nonprod ClusterSecretStore default Ready")
+	_, _, _, writes := f.bao.state()
+	developer := writes["auth/oidc/role/aep-acme-developer"]
+	if !reflect.DeepEqual(developer["token_policies"], []any{"aep-acme-nonprod-write"}) ||
+		!reflect.DeepEqual(developer["bound_audiences"], []any{"aep-openbao-default"}) ||
+		!slices.Contains(developer["allowed_redirect_uris"].([]any), any("https://secrets.cp.example.com/ui/vault/auth/oidc/oidc/callback")) {
+		t.Fatal(developer)
+	}
+	if !reflect.DeepEqual(writes["auth/oidc/role/aep-acme-admin"]["token_policies"], []any{"aep-acme-nonprod-write", "aep-acme-prod-write"}) {
+		t.Fatal(writes["auth/oidc/role/aep-acme-admin"])
+	}
+	if err := f.s.deleteSecretBackend(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_, auths, _, writes := f.bao.state()
+	for path := range writes {
+		if strings.HasPrefix(path, "auth/oidc/role/aep-acme-") {
+			t.Fatal("role left behind:", path)
+		}
+	}
+	if auths["oidc/"] == nil {
+		t.Fatal("deleting an Organization removed the control plane's OIDC auth method")
 	}
 }

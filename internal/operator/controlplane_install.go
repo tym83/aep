@@ -556,7 +556,7 @@ func (s *controlPlaneSession) ingress(ctx context.Context) error {
 			return e
 		}
 	}
-	s.cp.Status.Endpoints = api.ControlPlaneEndpoints{Console: "https://" + console, API: "https://" + apiHost, APIHost: apiHost, InternalAPI: "http://" + mirror.Name + "." + s.ns + ".svc"}
+	s.cp.Status.Endpoints = api.ControlPlaneEndpoints{Console: "https://" + console, API: "https://" + apiHost, APIHost: apiHost, InternalAPI: "http://" + mirror.Name + "." + s.ns + ".svc", Secrets: s.cp.Status.Endpoints.Secrets}
 	sec, e := s.r.Management.Kube.CoreV1().Secrets(s.ns).Get(ctx, settings.TLSSecret, metav1.GetOptions{})
 	if apierrors.IsNotFound(e) || (e == nil && len(sec.Data["tls.crt"]) == 0) {
 		return pending("waiting for TLS Secret %s/%s", s.ns, settings.TLSSecret)

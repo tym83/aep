@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -120,6 +121,11 @@ func (b *fakeOpenBao) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasPrefix(path, "auth/") {
+		if r.Method == http.MethodDelete {
+			delete(b.writes, path)
+			b.reply(w, 204, nil)
+			return
+		}
 		b.writes[path] = body
 		b.reply(w, 204, nil)
 		return
@@ -194,15 +200,19 @@ func TestJWKSPublicKeys(t *testing.T) {
 // one that changes secrets, and also only in that tier.
 func TestTierPolicies(t *testing.T) {
 	p := tierPolicies("acme", "prod")
-	read, write := p["aep-acme-prod-read"], p["aep-acme-prod-write"]
-	if len(p) != 2 || read == "" || write == "" {
+	read, write, list := p["aep-acme-prod-read"], p["aep-acme-prod-write"], p["aep-acme-prod-list"]
+	if len(p) != 3 || read == "" || write == "" || list == "" {
 		t.Fatal(p)
 	}
 	want := "path \"aep/acme/prod/data/*\" {\n  capabilities = [\"read\"]\n}\npath \"aep/acme/prod/metadata/*\" {\n  capabilities = [\"read\", \"list\"]\n}\n"
 	if read != want {
 		t.Fatalf("read policy:\n%s", read)
 	}
-	for _, policy := range p {
+	// The list policy never reaches secret values.
+	if list != "path \"aep/acme/prod/metadata/*\" {\n  capabilities = [\"read\", \"list\"]\n}\n" {
+		t.Fatalf("list policy:\n%s", list)
+	}
+	for _, policy := range []string{read, write} {
 		if strings.Count(policy, "path ") != 2 || strings.Count(policy, "aep/acme/prod/") != 2 || strings.Contains(policy, "sudo") {
 			t.Fatal(policy)
 		}
@@ -226,7 +236,7 @@ func TestOpenBaoConfigureAndRemoveTier(t *testing.T) {
 	if mounts["aep/acme/prod/"]["type"] != "kv" || mounts["aep/acme/prod/"]["options"].(map[string]any)["version"] != "2" || auths["aep/acme/prod/"]["type"] != "jwt" {
 		t.Fatal(mounts, auths)
 	}
-	if len(policies) != 2 {
+	if len(policies) != 3 {
 		t.Fatal(policies)
 	}
 	config := writes["auth/aep/acme/prod/config"]
@@ -256,5 +266,84 @@ func TestOpenBaoConfigureAndRemoveTier(t *testing.T) {
 	bad := newOpenBao(bao.URL, "wrong")
 	if err := bad.configureTier(ctx, "acme", "prod", "issuer", nil); err == nil || !strings.Contains(err.Error(), "HTTP 403: permission denied") {
 		t.Fatal(err)
+	}
+}
+
+// Platform engineers and administrators manage every tier, developers only
+// nonprod, auditors list without reading and approvers get nothing.
+func TestPeoplePolicies(t *testing.T) {
+	got := PeoplePolicies("acme", []string{"nonprod", "prod"})
+	want := map[string][]string{
+		"platform":  {"aep-acme-nonprod-write", "aep-acme-prod-write"},
+		"admin":     {"aep-acme-nonprod-write", "aep-acme-prod-write"},
+		"developer": {"aep-acme-nonprod-write"},
+		"auditor":   {"aep-acme-nonprod-list", "aep-acme-prod-list"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal(got)
+	}
+	if small := PeoplePolicies("acme", []string{"nonprod"}); !reflect.DeepEqual(small["developer"], []string{"aep-acme-nonprod-write"}) || len(small["approver"]) != 0 {
+		t.Fatal(small)
+	}
+}
+
+func TestOpenBaoOIDCAndPeopleRoles(t *testing.T) {
+	bao := newFakeOpenBao(t)
+	bao.initialized, bao.sealed = true, false
+	c := newOpenBao(bao.URL, bao.rootToken)
+	ctx := t.Context()
+	access := peopleAccess{clientID: "aep-openbao-default", usernameClaim: "preferred_username", redirectURIs: OpenBaoRedirectURIs("secrets.cp.example.com")}
+	// Without the OIDC auth method the organization has nothing to configure.
+	if ok, err := c.configurePeople(ctx, "acme", []string{"nonprod", "prod"}, access); ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if err := c.removePeople(ctx, "acme"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := c.configureOIDC(ctx, "https://id.example.com/realms/aep", "", "aep-openbao-default", "client-secret"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, auths, _, writes := bao.state()
+	if auths["oidc/"]["type"] != "oidc" || auths["oidc/"]["config"].(map[string]any)["listing_visibility"] != "unauth" {
+		t.Fatal(auths)
+	}
+	config := writes["auth/oidc/config"]
+	if config["oidc_discovery_url"] != "https://id.example.com/realms/aep" || config["oidc_client_id"] != "aep-openbao-default" || config["oidc_client_secret"] != "client-secret" {
+		t.Fatal(config)
+	}
+	for range 2 {
+		if ok, err := c.configurePeople(ctx, "acme", []string{"nonprod", "prod"}, access); !ok || err != nil {
+			t.Fatal(ok, err)
+		}
+	}
+	_, _, _, writes = bao.state()
+	developer := writes["auth/oidc/role/aep-acme-developer"]
+	if developer["role_type"] != "oidc" || developer["user_claim"] != "preferred_username" ||
+		!reflect.DeepEqual(developer["bound_audiences"], []any{"aep-openbao-default"}) ||
+		!reflect.DeepEqual(developer["bound_claims"], map[string]any{"groups": []any{"aep-acme-developer", "/aep-acme-developer"}}) ||
+		!reflect.DeepEqual(developer["token_policies"], []any{"aep-acme-nonprod-write"}) ||
+		!reflect.DeepEqual(developer["allowed_redirect_uris"], []any{"http://localhost:8250/oidc/callback", "http://127.0.0.1:8250/oidc/callback", "https://secrets.cp.example.com/ui/vault/auth/oidc/oidc/callback"}) {
+		t.Fatal(developer)
+	}
+	if !reflect.DeepEqual(writes["auth/oidc/role/aep-acme-auditor"]["token_policies"], []any{"aep-acme-nonprod-list", "aep-acme-prod-list"}) ||
+		!reflect.DeepEqual(writes["auth/oidc/role/aep-acme-platform"]["token_policies"], []any{"aep-acme-nonprod-write", "aep-acme-prod-write"}) {
+		t.Fatal(writes)
+	}
+	if _, ok := writes["auth/oidc/role/aep-acme-approver"]; ok {
+		t.Fatal("approvers got an OpenBao role")
+	}
+	if err := c.removePeople(ctx, "acme"); err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, writes = bao.state()
+	for path := range writes {
+		if strings.HasPrefix(path, "auth/oidc/role/") {
+			t.Fatal("role left behind:", path)
+		}
+	}
+	if _, ok := writes["auth/oidc/config"]; !ok {
+		t.Fatal("removing an organization's roles touched the OIDC configuration")
 	}
 }

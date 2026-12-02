@@ -236,6 +236,8 @@ type ControlPlaneEndpoints struct {
 	API         string `json:"api,omitempty"`
 	InternalAPI string `json:"internalAPI,omitempty"`
 	APIHost     string `json:"apiHost,omitempty"`
+	// Secrets is the OpenBao address people sign in to with OIDC.
+	Secrets string `json:"secrets,omitempty"`
 }
 
 type ControlPlaneGatewayStatus struct {

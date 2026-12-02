@@ -316,6 +316,11 @@ on for the organization:
 | `aep-change-<org>` | `--change-release` is set | Confidential, client-credentials grant only (service account), no other flows | Management Secret `tenant-<org>/<--change-secret-name-template>`, keys `client-id`, `client-secret`, `token-url` |
 | `aep-<org>-publisher` | `spec.vcs` is set (the build organizations) | Same as `aep-change-<org>` | Secret `aep-system/workload-publisher` in the nonprod cluster, keys `client-id`, `client-secret`, read by the workflow plane's store as `storeSecrets.publisher` |
 
+The ControlPlane reconciler manages one more client per managed ControlPlane,
+`aep-openbao-<name>`, owned through attribute `aep.aenix.io/control-plane`
+instead of `aep.aenix.io/organization`. Its secret is written only into the
+OpenBao OIDC configuration; see [Signing in to OpenBao](#signing-in-to-openbao).
+
 The two OpenChoreo clients are created exactly as the stand provisions them:
 the OpenChoreo API authorizes them only by the `client_id` claim of their
 client-credentials tokens, which the operator binds in the
@@ -451,13 +456,15 @@ step; a step waits for the previous ones:
 | `GatewayReady` | Finds the management mirror of `cluster-gateway-external`, takes `spec.clusterGateway.host` or `--gateway-host-template`, adds it to the gateway certificate, restarts `cluster-gateway` once per new certificate serial (annotation `aep.aenix.io/server-cert-serial`) and reports `status.gateway.url` |
 | `IngressReady` | Ingresses `aep-cp-public` (console and API, TLS from `clusterIssuer` or `tlsSecretRef`) and `aep-cp-deny-direct-logs` in the tenant namespace, backed by the mirror of `gateway-default`; waits for the TLS Secret |
 | `SecretsReady` | The data plane secret backend: Cozystack OpenBAO `secrets` (Service `openbao-secrets`) in the tenant namespace, CCNP `aep-cp-<name>-openbao` admitting the operator namespace on port 8200, one-time initialization with a single unseal key share whose key and root token go to `<namespace>/openbao-cp-<name>`, and unsealing whenever OpenBao reports sealed; does not block `Hardened`, see [Data plane secret store](#data-plane-secret-store) |
+| `SecretsAccessReady` | With Keycloak client management, OIDC sign-in to that OpenBao: Keycloak client `aep-openbao-<name>`, auth method `auth/oidc`, the OpenBao UI, Ingress `aep-cp-secrets` for `secrets.<domain>` and CCNP `aep-cp-<name>-openbao-ingress`; reports the address in `status.endpoints.secrets`; does not block `Hardened` but holds `Ready`, see [Signing in to OpenBao](#signing-in-to-openbao) |
 | `ContentReady` | The content below; does not block `Hardened` |
 | `Hardened` | Prunes chart-managed broad bootstrap bindings as below, without needing an Organization |
 
 `Ready` is True when these steps succeed. `AuditReady` is not implemented in
 this release: it reports `NotImplemented` (`Disabled` without `spec.audit`) and
 does not hold `Ready`. Status reports `outputs.kubeconfigSecretRef`,
-`outputs.tenantNamespace`, `outputs.clusterName`, `endpoints` and `gateway`.
+`outputs.tenantNamespace`, `outputs.clusterName`, `endpoints` (with
+`endpoints.secrets`, the OpenBao address people sign in to) and `gateway`.
 
 ### Content
 
@@ -568,13 +575,16 @@ with pinned images and the mirror pull secret. It depends on no other release.
 fleet clusters do not receive it.
 
 The backend is the OpenBao of the ControlPlane (`SecretsReady`). For each tier
-the operator, with that OpenBao's root token, keeps:
+the operator, with that OpenBao's root token, keeps the following; people
+reach the same paths by [signing in to OpenBao](#signing-in-to-openbao):
 
 - a KV version 2 mount `aep/<org>/<tier>`, one per tier, so tiers and
   Organizations never share a path;
 - policy `aep-<org>-<tier>-read` (read on `data/*`, read and list on
-  `metadata/*` of that mount) and policy `aep-<org>-<tier>-write` (create,
-  read, update and delete there) for the people who manage the tier's secrets;
+  `metadata/*` of that mount), policy `aep-<org>-<tier>-write` (create,
+  read, update and delete there) for the people who manage the tier's secrets,
+  and policy `aep-<org>-<tier>-list` (read and list on `metadata/*` only) for
+  the people who may see which secrets exist but not their values;
 - a JWT auth method at `auth/aep/<org>/<tier>` that validates the tier
   cluster's service account tokens offline against its issuer and signing keys,
   which the operator reads from the tier's `/.well-known/openid-configuration`
@@ -602,15 +612,80 @@ aep-cp the operator still installs External Secrets and reports
 `SecretStoreReady=False` with reason `NoSecretBackend` without holding the
 phase: create `default` by hand there.
 
-To write a tier's secrets, read the root token from
-`aep-system/openbao-cp-<name>`, reach OpenBao through
-`kubectl -n <tenant namespace> port-forward svc/openbao-secrets 8200` and
-issue a scoped token, for example
-`bao token create -policy=aep-acme-prod-write -ttl=8h`; then
-`bao kv put -mount=aep/acme/prod db-password value=...`. A component
-references it with `remoteRef.key: db-password` and `property: value`.
-Deleting an Organization removes its tiers' auth methods, policies and KV
-mounts, with the secrets in them, after its OpenChoreo resources.
+A component references a secret of its tier through an OpenChoreo
+SecretReference: `remoteRef.key` is the path inside the tier mount and
+`property` the field, for example `remoteRef.key: db-password` and
+`property: value` for `bao kv put -mount=aep/acme/prod db-password value=...`.
+The same reference resolves against `aep/<org>/nonprod` in nonprod and
+`aep/<org>/prod` in production. The organization repository may hold such
+references; see [Secrets for components](gitops.md#secrets-for-components).
+Deleting an Organization removes its tiers' auth methods, policies, KV mounts
+and OIDC roles, with the secrets in them, after its OpenChoreo resources.
+
+### Signing in to OpenBao
+
+People write a tier's secrets with their AEP identity. With
+`--keycloak-enabled` and `--keycloak-manage-clients`, `SecretsAccessReady`
+keeps for each managed ControlPlane:
+
+- a confidential Keycloak client `aep-openbao-<name>` with the standard flow
+  only, marked with attribute `aep.aenix.io/control-plane=<name>`, the realm
+  scope `groups` and the redirect URIs of the CLI
+  (`http://localhost:8250/oidc/callback`, `http://127.0.0.1:8250/oidc/callback`)
+  and the UI (`https://secrets.<domain>/ui/vault/auth/oidc/oidc/callback`).
+  OpenBao, not the CLI or the browser, redeems the authorization code, so the
+  client secret stays inside OpenBao, which never returns it. A client of the
+  same name owned by an Organization or another ControlPlane is refused; one
+  without an owner is adopted;
+- the OIDC auth method `auth/oidc`, listed on the sign-in page, whose
+  discovery URL is `spec.oidc.issuer` (with `spec.oidc.caBundleSecretRef` as
+  its CA). OpenBao fetches the discovery document from that public address;
+- the OpenBao UI and Ingress `aep-cp-secrets` for `secrets.<domain>`: TLS
+  terminates on the management ingress (a certificate from
+  `spec.ingress.clusterIssuer` in Secret `aep-cp-secrets-tls`, or the
+  `tlsSecretRef` Secret, which must then cover the host), and HTTP goes to
+  Service `openbao-secrets` on port 8200. CCNP `aep-cp-<name>-openbao-ingress`
+  admits the `ingress-nginx` pods of namespace `spec.ingress.className`, where
+  Cozystack runs the controller of that class.
+
+Every Organization on the ControlPlane adds one OIDC role per AEP role that
+has secret access, named after the role's Keycloak group and bound to its
+members through the `groups` claim (with and without the leading slash). The
+ID token's audience must be `aep-openbao-<name>`; the token is named after
+`spec.oidc.usernameClaim` and lives one hour, at most eight.
+
+| OIDC role | Policies | Access |
+|---|---|---|
+| `aep-<org>-platform`, `aep-<org>-admin` | `aep-<org>-<tier>-write` of every tier | create, read, update and delete every tier's secrets |
+| `aep-<org>-developer` | `aep-<org>-nonprod-write` | the same in nonprod only; no production path |
+| `aep-<org>-auditor` | `aep-<org>-<tier>-list` of every tier | list secret names and read their metadata; no values |
+
+Approvers get no role. To sign in with the CLI:
+
+```bash
+export BAO_ADDR=https://secrets.<domain>
+bao login -method=oidc role=aep-acme-developer
+bao kv put -mount=aep/acme/nonprod db-password value=...
+```
+
+`bao login` opens the browser for the Keycloak sign-in and listens on
+`localhost:8250` for the callback. In the UI at `https://secrets.<domain>`,
+choose OIDC, enter the role and sign in.
+
+Without Keycloak client management `SecretsAccessReady` is True with a
+message saying that only the root token reaches OpenBao, the UI stays off and
+nothing is published. Switching management off later leaves the client, the
+auth method and the Ingress in place. Deleting the ControlPlane deletes its
+client after OpenBao.
+
+### Break-glass access to OpenBao
+
+The root token in `aep-system/openbao-cp-<name>` is the break-glass
+credential: use it only when OIDC sign-in is unavailable, for example when
+Keycloak is down. Read it from the Secret, reach OpenBao through
+`kubectl -n <tenant namespace> port-forward svc/openbao-secrets 8200`, and
+issue a short-lived scoped token instead of working as root, for example
+`bao token create -policy=aep-acme-prod-write -ttl=1h`.
 
 Back up `aep-system/openbao-cp-<name>`: it holds the only unseal key and the
 root token. Losing it while OpenBao is sealed loses the stored secrets. If

@@ -26,3 +26,9 @@ spec:
     env:
       - key: LOG_LEVEL
         value: info
+      # From SecretReference checkout-payment-gateway (checkout-secrets.yaml).
+      - key: PAYMENT_GATEWAY_API_KEY
+        valueFrom:
+          secretKeyRef:
+            name: checkout-payment-gateway
+            key: api-key

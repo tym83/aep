@@ -443,6 +443,10 @@ spec:
                     type: string
                   internalAPI:
                     type: string
+                  secrets:
+                    description: Secrets is the OpenBao address people sign in
+                      to with OIDC.
+                    type: string
                 type: object
               gateway:
                 properties:

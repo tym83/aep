@@ -77,12 +77,17 @@ func (k *keycloakAdmin) do(ctx context.Context, method, path string, body, out a
 }
 
 func (s *session) keycloakLogin(ctx context.Context) (*keycloakAdmin, error) {
-	opt := s.r.Options
+	return keycloakLogin(ctx, s.r.Management, s.r.Options)
+}
+
+// keycloakLogin authenticates to the Keycloak admin API with the credentials
+// Secret on the management cluster.
+func keycloakLogin(ctx context.Context, mgmt *Cluster, opt Options) (*keycloakAdmin, error) {
 	ns, name, ok := strings.Cut(opt.KeycloakCredentialsSecret, "/")
 	if !ok {
 		return nil, fmt.Errorf("keycloak credentials require namespace/name")
 	}
-	secret, e := s.r.Management.Kube.CoreV1().Secrets(ns).Get(ctx, name, metav1.GetOptions{})
+	secret, e := mgmt.Kube.CoreV1().Secrets(ns).Get(ctx, name, metav1.GetOptions{})
 	if e != nil {
 		return nil, e
 	}

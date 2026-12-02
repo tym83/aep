@@ -197,8 +197,8 @@ one, because its fields are immutable.
 
 The platform repository runs AEP itself. An organization repository lets the
 developers of one Organization manage their OpenChoreo objects in Git as
-well: Projects, Components, Workloads, Resources and the release bindings of
-non-production environments. Flux applies the repository to the
+well: Projects, Components, Workloads, Resources, the SecretReferences their
+components consume and the release bindings of non-production environments. Flux applies the repository to the
 organization namespace on the OpenChoreo control plane, so a merge does what
 a developer otherwise does through the OpenChoreo API, Backstage or the CLI.
 Production is out of reach of Flux on purpose: it goes through change
@@ -231,7 +231,8 @@ operator reject `..` segments and Gitea. Flux reads it with
 A reference layout lives in
 [`examples/gitops/organization`](../examples/gitops/organization): a project,
 a component with its workload deployed to dev by `autoDeploy`, a Postgres
-resource bound to dev, and their declared production state in
+resource bound to dev, a SecretReference the workload reads an API key
+through, and their declared production state in
 `production/`. Files carry no namespace, because the Kustomization
 sets it. `go test ./examples/...` runs every object through the operator's
 GitOps admission as the impersonated identity and, when the pinned OpenChoreo
@@ -260,17 +261,18 @@ in the organization namespace on the control plane, admission first:
 
 | Object | Content |
 |---|---|
-| ValidatingAdmissionPolicy `aep-<org>-gitops-kinds` | any API group and resource: only `openchoreo.dev` projects, components, workloads, resources and the four release binding kinds, only in namespace `<org>` |
+| ValidatingAdmissionPolicy `aep-<org>-gitops-kinds` | any API group and resource: only `openchoreo.dev` projects, components, workloads, resources, secretreferences and the four release binding kinds, only in namespace `<org>` |
 | ValidatingAdmissionPolicy `aep-<org>-gitops-bindings` | releasebindings, resourcereleasebindings, projectreleasebindings and endpointreleasebindings: `spec.environment` of the new and the old object must be a nonprod environment of the Organization; this covers create, update and delete |
+| ValidatingAdmissionPolicy `aep-<org>-gitops-secretreferences` | secretreferences: `spec.targetPlane`, when set, must be a DataPlane or ClusterDataPlane |
 | ValidatingAdmissionPolicy `aep-<org>-gitops-autodeploy` | components: `autoDeploy` only when the first environment of the pipeline is nonprod |
-| Role and RoleBinding `aep-gitops` in `<org>` | `get, list, create, update, patch, delete` on the same eight OpenChoreo resources |
+| Role and RoleBinding `aep-gitops` in `<org>` | `get, list, create, update, patch, delete` on the same nine OpenChoreo resources |
 
 The policies match the GitOps identity by user name, fail closed, are bound
 without selectors and must pass API server type checking before the
 operator binds them. The organization policies that apply to every identity
 except the operator still apply too: platform objects, operator roles and
-bindings, `aep-*` SecretReferences and cascading deletion of Projects,
-Components and Resources stay denied. The identity therefore has the rights of
+bindings, `aep-*` SecretReferences, references to `vcs-` keys and cascading
+deletion of Projects, Components and Resources stay denied. The identity therefore has the rights of
 a developer, restricted to non-production, and none of the change path:
 production bindings are written only by the change controller through the
 OpenChoreo API as `aep-change-<org>`.
@@ -285,7 +287,7 @@ applied revision. The condition does not hold the Organization's phase: the
 repository content belongs to the developers.
 
 Flux validates a revision with a server-side dry run before applying it, so
-a production binding, a SecretReference or an object in another namespace
+a production binding, an `aep-*` SecretReference or an object in another namespace
 fails the whole revision and nothing of it is applied. The message names the
 object and the policy, for example "Production goes through change requests".
 Inspect it with `kubectl -n <management namespace> get kustomization
@@ -296,6 +298,52 @@ exception: their deletion needs an operator-reviewed decommission, so
 removing one from Git fails the Kustomization until the file is restored.
 Mark such an object with `kustomize.toolkit.fluxcd.io/prune: disabled` in Git
 first when it should leave the repository but stay in OpenChoreo.
+
+### Secrets for components
+
+A component consumes a secret through an OpenChoreo SecretReference, which
+the repository holds next to the Workload. The reference names a key in the
+OpenBao mount of the tier the component runs in, and the value never appears
+in Git:
+
+```yaml
+apiVersion: openchoreo.dev/v1alpha1
+kind: SecretReference
+metadata:
+  name: checkout-payment-gateway
+spec:
+  template: {type: Opaque}
+  data:
+    - secretKey: api-key
+      remoteRef: {key: checkout/payment-gateway, property: api-key}
+```
+
+The Workload reads it with `valueFrom.secretKeyRef` (`name` is the
+SecretReference, `key` its `secretKey`). In each data plane OpenChoreo turns
+the reference into an ExternalSecret of ClusterSecretStore `default`, which
+reads `aep/<org>/<tier>`: the same reference yields the nonprod value in dev
+and stage and the prod value in production. A person writes the value after
+[signing in to OpenBao](operator.md#signing-in-to-openbao):
+
+```bash
+export BAO_ADDR=https://secrets.<domain>
+bao login -method=oidc role=aep-acme-developer
+bao kv put -mount=aep/acme/nonprod checkout/payment-gateway api-key=...
+```
+
+Developers write nonprod values only; platform engineers and administrators
+write production values (`role=aep-acme-platform`). Until a value exists, the
+ExternalSecret reports the missing key and the workload's Secret stays
+absent.
+
+Granting references to the repository does not widen what developers can
+read. A reference resolves only against the mount of the tier where the
+component is deployed, developers already read and write the nonprod mount,
+and a component reaches production only through an approved change request.
+The repository's references must resolve in data planes
+(`aep-<org>-gitops-secretreferences`): the workflow plane's store holds the
+operator's VCS credential, and `aep-*` names and `vcs-` keys stay reserved
+for the operator.
 
 ### Removing the repository
 
@@ -320,6 +368,9 @@ that block deletion.
   revision that `GitOpsReady` shows.
 - A ReleaseBinding of a prod environment pushed to the repository fails the
   Kustomization with the change request message and creates nothing.
+- A SecretReference from the repository, whose value was written after
+  `bao login -method=oidc`, becomes a Secret in the dev data plane, and the
+  workload sees the value.
 - Removing `spec.gitops` leaves the applied objects in place.
 
 ## Production

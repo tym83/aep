@@ -58,7 +58,7 @@ const ControlPlaneFinalizer = "aep.aenix.io/control-plane-cleanup"
 const DeletePortalDatabaseAnnotation = "aep.aenix.io/delete-portal-database"
 
 // controlPlaneConditionTypes are the conditions of the implemented steps.
-var controlPlaneConditionTypes = []string{"TenantReady", "NetworkPathsReady", "ClusterReady", "AccessReady", "PrerequisitesReady", "OpenChoreoReady", "GatewayReady", "IngressReady", "SecretsReady", "ContentReady", "Hardened"}
+var controlPlaneConditionTypes = []string{"TenantReady", "NetworkPathsReady", "ClusterReady", "AccessReady", "PrerequisitesReady", "OpenChoreoReady", "GatewayReady", "IngressReady", "SecretsReady", SecretsAccessCondition, "ContentReady", "Hardened"}
 
 func (r *ControlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	cp := &api.ControlPlane{}
@@ -173,6 +173,8 @@ type controlPlaneSession struct {
 	contentMessage string
 	// secretsMessage reports the secret backend.
 	secretsMessage string
+	// secretsAccessMessage reports how people sign in to OpenBao.
+	secretsAccessMessage string
 }
 
 func (r *ControlPlaneReconciler) session(cp *api.ControlPlane) *controlPlaneSession {
@@ -201,6 +203,8 @@ func (s *controlPlaneSession) steps() []reconcileStep {
 		// The data plane secret backend, like content, does not block
 		// hardening but holds Ready.
 		{name: "SecretsReady", run: s.secrets, nonBlocking: true, holdsReady: true, message: func() string { return s.secretsMessage }},
+		// People's sign-in to OpenBao holds Ready like the backend itself.
+		{name: SecretsAccessCondition, run: s.secretsAccess, nonBlocking: true, holdsReady: true, message: func() string { return s.secretsAccessMessage }},
 		{name: "ContentReady", run: s.content, nonBlocking: true, holdsReady: true, message: func() string { return s.contentMessage }},
 		{name: "Hardened", run: s.harden, reason: func(error) string { return s.hardenReason }},
 	}

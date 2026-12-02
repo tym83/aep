@@ -197,6 +197,11 @@ func (s *session) secretStore(ctx context.Context) error {
 		}
 	}
 	bao := newOpenBao(s.openBaoAddress(t.namespace), string(keys["root-token"]))
+	// People sign in with OIDC once the ControlPlane has configured it
+	// (SecretsAccessReady); its status change requeues the Organization.
+	if _, err = bao.configurePeople(ctx, s.o.Name, tiers, controlPlanePeopleAccess(t.cp)); err != nil {
+		return err
+	}
 	for _, tier := range tiers {
 		c, err := s.bootstrap(ctx, tier)
 		if err != nil {
@@ -242,6 +247,9 @@ func (s *session) deleteSecretBackend(ctx context.Context) error {
 		return err
 	}
 	bao := newOpenBao(s.openBaoAddress(t.namespace), string(keys["root-token"]))
+	if err = bao.removePeople(ctx, s.o.Name); err != nil {
+		return pending("removing the OpenBao OIDC roles: %v", err)
+	}
 	for _, tier := range Tiers(s.o) {
 		if err = bao.removeTier(ctx, s.o.Name, tier); err != nil {
 			return pending("removing the OpenBao secrets of %s: %v", tier, err)

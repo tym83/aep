@@ -33,7 +33,8 @@ func (s *controlPlaneSession) openBaoAddress() string {
 // whenever it restarts sealed.
 func (s *controlPlaneSession) secrets(ctx context.Context) error {
 	mgmt := s.r.Management
-	app := obj(appsAPI, "OpenBAO", s.ns, OpenBaoApplication, M{"external": false, "ui": false})
+	// The UI is served only with OIDC sign-in, at the secrets host.
+	app := obj(appsAPI, "OpenBAO", s.ns, OpenBaoApplication, M{"external": false, "ui": s.r.Options.manageSecretsAccess()})
 	if e := mgmt.applyAs(ctx, s.owner, "openbaos", app); e != nil {
 		return e
 	}

@@ -97,6 +97,9 @@ func (s *controlPlaneSession) delete(ctx context.Context) error {
 	if e := s.deleteNamed(ctx, mgmt, appsAPI, "openbaos", s.ns, OpenBaoApplication); e != nil {
 		return e
 	}
+	if e := s.deleteSecretsAccess(ctx); e != nil {
+		return e
+	}
 	if s.cp.Annotations[DeletePortalDatabaseAnnotation] == "true" {
 		if e := s.deleteNamed(ctx, mgmt, appsAPI, "postgreses", s.ns, portalDatabase); e != nil {
 			return e
