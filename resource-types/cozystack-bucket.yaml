@@ -1,0 +1,67 @@
+apiVersion: openchoreo.dev/v1alpha1
+kind: ClusterResourceType
+metadata:
+  name: cozystack-bucket
+spec:
+  parameters:
+    openAPIV3Schema:
+      type: object
+      additionalProperties: false
+      properties:
+        username:
+          type: string
+          pattern: '^[a-z_][a-z0-9_]{0,31}$'
+          default: app
+        readonly:
+          type: boolean
+          default: false
+        locking:
+          type: boolean
+          default: false
+  environmentConfigs:
+    openAPIV3Schema:
+      type: object
+      additionalProperties: false
+      properties:
+        deletionPolicy:
+          type: string
+          enum: [Delete, Retain]
+          default: Delete
+  retainPolicy: Delete
+  outputs:
+    - name: endpoint
+      secretKeyRef:
+        name: ${metadata.name}-conn
+        key: endpoint
+    - name: accessKey
+      secretKeyRef:
+        name: ${metadata.name}-conn
+        key: accessKey
+    - name: secretKey
+      secretKeyRef:
+        name: ${metadata.name}-conn
+        key: secretKey
+    - name: bucketName
+      secretKeyRef:
+        name: ${metadata.name}-conn
+        key: bucketName
+  resources:
+    - id: claim
+      readyWhen: "${has(applied.claim.status.conditions) && applied.claim.status.conditions.exists(c, c.type == 'Ready' && c.status == 'True')}"
+      template:
+        apiVersion: aep.aenix.io/v1alpha1
+        kind: ServiceClaim
+        metadata:
+          name: ${metadata.name}
+          namespace: ${metadata.namespace}
+          labels: ${metadata.labels}
+        spec:
+          kind: Bucket
+          resource:
+            name: ${metadata.resourceName}
+            project: ${metadata.projectName}
+            environment: ${metadata.environmentName}
+          parameters:
+            users: '${{parameters.username: {"readonly": parameters.readonly}}}'
+            locking: ${parameters.locking}
+          deletionPolicy: ${environmentConfigs.deletionPolicy}

@@ -216,7 +216,10 @@
                                   "enum": [
                                     "Postgres",
                                     "Redis",
-                                    "Kafka"
+                                    "Kafka",
+                                    "LLM",
+                                    "Bucket",
+                                    "Qdrant"
                                   ]
                                 },
                                 "x-kubernetes-list-type": "set"
@@ -315,7 +318,10 @@
                                   "enum": [
                                     "Postgres",
                                     "Redis",
-                                    "Kafka"
+                                    "Kafka",
+                                    "LLM",
+                                    "Bucket",
+                                    "Qdrant"
                                   ]
                                 },
                                 "x-kubernetes-list-type": "set"

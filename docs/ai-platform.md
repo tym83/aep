@@ -130,3 +130,17 @@ ownership annotation. The bridge never reads that material. Key parameters are
 immutable after binding. Production deletion retains both the APIKey (marked
 `aep.aenix.io/orphaned`) and its Secret. Revocation/rotation through approved
 changes is still pending; deleting a retained claim does not revoke access.
+
+`cozystack-bucket` uses Cozystack's native Bucket app, with one declared user
+and optional object locking. It returns `endpoint` (HTTPS), `accessKey`,
+`secretKey`, and `bucketName` from the projected user credentials. It does not
+accept VM sizing fields or arbitrary app values. `cozystack-qdrant` uses the
+native Qdrant app with the usual tier sizing bounds and returns `endpoint` and
+`api_key`. The app's default internal HTTP endpoint is used. Enable these with
+`Bucket`/`Qdrant` in allowed service kinds.
+
+**Qdrant dependency:** the inspected Cozystack chart does not expose its
+`<release>-apikey` as a TenantSecret. Qdrant connection delivery therefore
+fails closed until Cozystack supplies that projection. AEP does not grant the
+bridge unrestricted management Secret reads as a workaround. Both apps and
+their connection schemas have unit coverage; live delivery is not verified.

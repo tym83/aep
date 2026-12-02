@@ -61,7 +61,7 @@ rules:
     verbs: [get, list, watch, create, update, patch, delete]
   # These rights are also delegated to namespace-scoped bridge Roles.
   - apiGroups: [apps.cozystack.io]
-    resources: [postgreses, redises]
+    resources: [postgreses, redises, buckets, qdrants]
     verbs: [get, list, watch, create, update, patch, delete]
   - apiGroups: [core.cozystack.io]
     resources: [tenantsecrets]

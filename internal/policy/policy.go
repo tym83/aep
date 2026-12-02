@@ -210,7 +210,7 @@ func ScaleWithinLimits(l Limits, configs map[string]any) error {
 func Validate(c *api.ServiceClaim, cfg Config, allowed []string) (map[string]any, error) {
 	l, ok := cfg.Kinds[c.Spec.Kind]
 	if c.Spec.Kind == LLMKind {
-		l, ok = Limits{AllowedParameters: llmParameters}, cfg.AI != nil
+		l, ok = Limits{AllowedParameters: LLMParameters}, cfg.AI != nil
 	}
 	if !ok || !slices.Contains(allowed, c.Spec.Kind) {
 		return nil, fmt.Errorf("kind %q is not allowed", c.Spec.Kind)
@@ -247,6 +247,9 @@ func Validate(c *api.ServiceClaim, cfg Config, allowed []string) (map[string]any
 	}
 	if c.Spec.Kind == LLMKind {
 		return validateLLM(out, cfg.AI)
+	}
+	if c.Spec.Kind == "Bucket" {
+		return validateBucket(out)
 	}
 	for _, k := range []string{"resourcesPreset", "size", "replicas"} {
 		if _, ok := out[k]; !ok {

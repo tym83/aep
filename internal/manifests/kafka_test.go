@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/tym83/aep/internal/kinds"
+	"github.com/tym83/aep/internal/policy"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
@@ -30,6 +31,9 @@ func TestResourceTypesMatchBridgeKinds(t *testing.T) {
 		template := resources[0].(map[string]any)["template"].(map[string]any)
 		kind, _, _ := unstructured.NestedString(template, "spec", "kind")
 		m, ok := kinds.Table[kind]
+		if kind == policy.LLMKind {
+			m, ok = kinds.Mapping{Parameters: policy.LLMParameters}, true
+		}
 		if !ok {
 			t.Fatalf("%s: unknown kind %s", p, kind)
 		}

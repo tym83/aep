@@ -15,7 +15,11 @@ func TestOrganizationCRDAllowsBridgeKinds(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
+		allKinds := []string{"LLM"}
 		for kind := range kinds.Table {
+			allKinds = append(allKinds, kind)
+		}
+		for _, kind := range allKinds {
 			if n := strings.Count(string(b), `"`+kind+`"`); n < 2 {
 				t.Errorf("%s: kind %s appears in %d allowedKinds enums, want 2", path, kind, n)
 			}

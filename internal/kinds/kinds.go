@@ -22,6 +22,8 @@ type Mapping struct {
 const KafkaNamespace = "aep-kafka"
 
 var Table = map[string]Mapping{
+	"Bucket":   {Resource: "buckets", Prefix: "bucket-", Scheme: "https", Port: 443, Parameters: []string{"users", "locking"}},
+	"Qdrant":   {Resource: "qdrants", Prefix: "qdrant-", Scheme: "http", Port: 6333, SecretSuffix: "-apikey", PasswordKey: "api-key", Parameters: []string{"resourcesPreset", "size", "replicas"}},
 	"Postgres": {Resource: "postgreses", Prefix: "postgres-", ServiceSuffix: "-rw", SecretSuffix: "-credentials", CASuffix: ".tenant-ca", Scheme: "postgresql", Port: 5432, Parameters: []string{"version", "databases", "users", "resourcesPreset", "size", "replicas"}, Versions: []string{"v13", "v14", "v15", "v16", "v17", "v18"}},
 	"Redis":    {Resource: "redises", Prefix: "redis-", ServicePrefix: "rfrm-", SecretSuffix: "-auth", PasswordKey: "password", Scheme: "redis", Port: 6379, Parameters: []string{"version", "resourcesPreset", "size", "replicas"}, Versions: []string{"v7", "v8"}},
 	"Kafka":    {Scheme: "kafka", Port: 9093, Parameters: []string{"version", "topics", "resourcesPreset", "size", "replicas"}, AppCluster: true, MaxReplicas: 5, Versions: []string{"4.1.1"}, DefaultVersion: "4.1.1"},

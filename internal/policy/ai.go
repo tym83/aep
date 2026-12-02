@@ -19,7 +19,7 @@ type AIConfig struct {
 }
 
 var amountPattern = regexp.MustCompile(`^[0-9]{1,15}(\.[0-9]{1,9})?$`)
-var llmParameters = []string{"model", "budgetMonthly", "aisystem"}
+var LLMParameters = []string{"model", "budgetMonthly", "aisystem"}
 
 func (a *AIConfig) Validate() error {
 	if a == nil {

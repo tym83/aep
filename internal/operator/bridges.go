@@ -16,7 +16,7 @@ import (
 
 func bridgeRules() []any {
 	return []any{
-		rule("apps.cozystack.io", []string{"postgreses", "redises"}, []string{"get", "list", "watch", "create", "update", "patch", "delete"}),
+		rule("apps.cozystack.io", []string{"postgreses", "redises", "buckets", "qdrants"}, []string{"get", "list", "watch", "create", "update", "patch", "delete"}),
 		rule("ai.aenix.io", []string{"apikeys"}, []string{"get", "create", "update", "patch", "delete"}),
 		rule("core.cozystack.io", []string{"tenantsecrets"}, []string{"get", "list", "watch"}),
 		rule("helm.toolkit.fluxcd.io", []string{"helmreleases"}, []string{"get", "list", "watch"}),
