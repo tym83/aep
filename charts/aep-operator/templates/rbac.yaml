@@ -8,6 +8,9 @@ kind: ClusterRole
 metadata:
   name: aep-operator
 rules:
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, create, patch, delete]
   - apiGroups: [certificates.k8s.io]
     resources: [certificatesigningrequests]
     verbs: [get, list]

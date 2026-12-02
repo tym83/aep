@@ -21,8 +21,9 @@ redactPatterns: []
 # Organization (operator values componentAccess.mcp). Entries here still render
 # the old static Roles, which do not conflict with the operator's bindings, and
 # still open the NetworkPolicy to the aep-<org> agent namespaces, which the
-# operator does not manage yet.
+# operator also manages for spec.sreAgent.
 # Example: [{name: acme, tiers: [nonprod, prod]}]
+# Compatibility for manual agents; not needed with Organization.spec.sreAgent.
 organizations: []
 rbac:
   # Only these fixed, documented resource names can be granted. Disable absent CRDs.

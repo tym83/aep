@@ -79,6 +79,20 @@ spec:
             - {{ printf "--mcp-release=%s" $ca.mcpRelease | quote }}
             - {{ printf "--mcp-service-account-namespace=%s" $ca.mcpNamespace | quote }}
             {{- /* Values reused from releases older than itsm have no such map. */}}
+            {{- $sreAgent := .Values.sreAgent | default dict }}
+            {{- $sreAgentChart := $sreAgent.chart | default dict }}
+            {{- $sreAgentSource := $sreAgentChart.sourceRef | default (dict "kind" "HelmRepository" "name" "aep" "namespace" "aep-gitops") }}
+            - {{ printf "--sre-agent-chart-name=%s" ($sreAgentChart.name | default "aep-sre-agent") | quote }}
+            - {{ printf "--sre-agent-chart-version=%s" ($sreAgentChart.version | default .Chart.Version) | quote }}
+            - {{ printf "--sre-agent-chart-source=%s/%s/%s" $sreAgentSource.kind $sreAgentSource.namespace $sreAgentSource.name | quote }}
+            {{- $sreOAuth := $sreAgent.oauth | default dict }}
+            {{- $sreJWT := $sreAgent.jwt | default dict }}
+            - {{ printf "--sre-agent-mcp-url=%s" ($sreAgent.mcpUrl | default "https://cozystack-mcp.aep-system.svc:8443/mcp") | quote }}
+            - {{ printf "--sre-agent-token-url=%s" ($sreOAuth.tokenUrl | default "") | quote }}
+            - {{ printf "--sre-agent-jwt-issuer=%s" ($sreJWT.issuer | default "") | quote }}
+            - {{ printf "--sre-agent-jwt-audience=%s" ($sreJWT.audience | default "") | quote }}
+            - {{ printf "--sre-agent-jwt-jwks-url=%s" ($sreJWT.jwksUrl | default "") | quote }}
+            - {{ printf "--mcp-agent-labels=%s" (((.Values.componentAccess | default dict).mcp | default dict).agentLabels | default (dict "app.kubernetes.io/name" "aep-sre-agent") | toJson) | quote }}
             {{- $itsm := .Values.itsm | default dict }}
             {{- $itsmChart := $itsm.chart | default dict }}
             {{- $itsmSource := $itsmChart.sourceRef | default (dict "kind" "HelmRepository" "name" "aep" "namespace" "aep-gitops") }}
