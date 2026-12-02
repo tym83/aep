@@ -17,6 +17,7 @@ import (
 func bridgeRules() []any {
 	return []any{
 		rule("apps.cozystack.io", []string{"postgreses", "redises"}, []string{"get", "list", "watch", "create", "update", "patch", "delete"}),
+		rule("ai.aenix.io", []string{"apikeys"}, []string{"get", "create", "update", "patch", "delete"}),
 		rule("core.cozystack.io", []string{"tenantsecrets"}, []string{"get", "list", "watch"}),
 		rule("helm.toolkit.fluxcd.io", []string{"helmreleases"}, []string{"get", "list", "watch"}),
 		rule("backups.cozystack.io", []string{"backups"}, []string{"get", "list"}),
@@ -78,6 +79,14 @@ func (s *session) bridges(ctx context.Context) error {
 			return e
 		}
 		p := policy.Default()
+		if s.o.Spec.AI != nil {
+			if ai, ok := s.o.Spec.AI.Tiers[tier]; ok && s.r.Options.AIGatewayURL != "" {
+				p.AI = &policy.AIConfig{GatewayURL: s.r.Options.AIGatewayURL, AllowedModels: ai.Models.Allowed, TokensMonthly: ai.TokensMonthly}
+				if err := p.AI.Validate(); err != nil {
+					return err
+				}
+			}
+		}
 		services := s.o.Spec.Tiers[tier].Services
 		p.BackupPolicy = services.BackupPolicy
 		p.Backup, e = s.backupPolicy(ctx, tier)

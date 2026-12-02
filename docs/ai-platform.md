@@ -114,3 +114,19 @@ it is not a gateway policy and has no runtime consumer yet. `AIReady` remains
 False/Pending until GPU budget and gateway policy integration is implemented.
 Other organization steps continue, but the organization stays Pending. With no
 `spec.ai`, this step does not contact cozyai and succeeds.
+
+For LLM claims, set the operator chart's `aiGatewayURL` to the public HTTPS
+cozyai API base (including `/v1`) and add `LLM` to the tier's allowed service
+kinds. `cozystack-llm` accepts `model`, optional `aisystem`, and a decimal-string
+`budgetMonthly` environment config. The bridge bounds the key budget by
+`spec.ai.tiers.<tier>.tokensMonthly` and enforces the tier's explicit model
+allowlist. The shared UsagePolicy enforces the total budget across keys.
+Model approval/signature/provider restrictions still require the missing
+organization-policy integration described above.
+
+The connection Secret contains `base_url`, `model`, and `api_key`. The bridge
+writes the first two; cozyai alone writes key material using the APIKey UID
+ownership annotation. The bridge never reads that material. Key parameters are
+immutable after binding. Production deletion retains both the APIKey (marked
+`aep.aenix.io/orphaned`) and its Secret. Revocation/rotation through approved
+changes is still pending; deleting a retained claim does not revoke access.

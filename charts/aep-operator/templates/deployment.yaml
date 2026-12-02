@@ -62,6 +62,7 @@ spec:
             {{- end }}
             - {{ printf "--aepcp-tenant-namespace=%s" .Values.aepcpTenantNamespace | quote }}
             - {{ printf "--aepcp-cluster=%s" .Values.aepcpCluster | quote }}
+            - {{ printf "--ai-gateway-url=%s" .Values.aiGatewayURL | quote }}
             - {{ printf "--gateway-host-template=%s" .Values.gatewayHostTemplate | quote }}
             - {{ printf "--tenant-egress-workaround=%t" .Values.tenantEgressWorkaround | quote }}
             - {{ printf "--prune-bootstrap-bindings=%t" .Values.pruneBootstrapBindings | quote }}

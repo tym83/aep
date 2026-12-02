@@ -1,0 +1,65 @@
+apiVersion: openchoreo.dev/v1alpha1
+kind: ClusterResourceType
+metadata:
+  name: cozystack-llm
+spec:
+  parameters:
+    openAPIV3Schema:
+      type: object
+      additionalProperties: false
+      required: [model]
+      properties:
+        model:
+          type: string
+          minLength: 1
+          maxLength: 253
+        aisystem:
+          type: string
+          default: ""
+  environmentConfigs:
+    openAPIV3Schema:
+      type: object
+      additionalProperties: false
+      required: [budgetMonthly]
+      properties:
+        budgetMonthly:
+          type: string
+          pattern: '^[0-9]{1,15}(\.[0-9]{1,9})?$'
+        deletionPolicy:
+          type: string
+          enum: [Delete, Retain]
+          default: Delete
+  retainPolicy: Delete
+  outputs:
+    - name: base_url
+      secretKeyRef:
+        name: ${metadata.name}-conn
+        key: base_url
+    - name: api_key
+      secretKeyRef:
+        name: ${metadata.name}-conn
+        key: api_key
+    - name: model
+      value: ${applied.claim.status.connection.database}
+  resources:
+    - id: claim
+      readyWhen: "${has(applied.claim.status.conditions) && applied.claim.status.conditions.exists(c, c.type == 'Ready' && c.status == 'True')}"
+      template:
+        apiVersion: aep.aenix.io/v1alpha1
+        kind: ServiceClaim
+        metadata:
+          name: ${metadata.name}
+          namespace: ${metadata.namespace}
+          labels: ${metadata.labels}
+        spec:
+          kind: LLM
+          resource:
+            name: ${metadata.resourceName}
+            project: ${metadata.projectName}
+            environment: ${metadata.environmentName}
+          parameters:
+            model: ${parameters.model}
+            aisystem: ${parameters.aisystem}
+          environmentParameters:
+            budgetMonthly: ${environmentConfigs.budgetMonthly}
+          deletionPolicy: ${environmentConfigs.deletionPolicy}

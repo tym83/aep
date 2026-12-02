@@ -85,13 +85,13 @@ func TestControlPlaneContent(t *testing.T) {
 	elsewhere.Name, elsewhere.Spec.VCS, elsewhere.Spec.ControlPlaneRef = "elsewhere", vcs, "cp2"
 	f := newCPFixture(t, building, plain, pending, elsewhere)
 	f.converge()
-	for _, name := range []string{"cozystack-kafka", "cozystack-postgres", "cozystack-redis"} {
+	for _, name := range []string{"cozystack-kafka", "cozystack-llm", "cozystack-postgres", "cozystack-redis"} {
 		u, err := f.resourceType(name)
 		if err != nil || u.GetLabels()[ControlPlaneLabel] != "cp-uid" || u.GetKind() != "ClusterResourceType" {
 			t.Fatal(name, err)
 		}
 	}
-	if c := meta.FindStatusCondition(f.cp.Status.Conditions, "ContentReady"); c.Message != "resource types cozystack-kafka, cozystack-postgres, cozystack-redis; component types" {
+	if c := meta.FindStatusCondition(f.cp.Status.Conditions, "ContentReady"); c.Message != "resource types cozystack-kafka, cozystack-llm, cozystack-postgres, cozystack-redis; component types" {
 		t.Fatal(c.Message)
 	}
 	// Without builds, no organization needs namespaced types.
@@ -159,9 +159,9 @@ func TestControlPlaneContent(t *testing.T) {
 			s.Content.ComponentTypes = &disabled
 			s.Content.Builds = nil
 		})
-		f.expect("ContentReady", false, "waiting for switched-off content to be removed: cozystack-kafka, cozystack-postgres, aep-component-types, aep-builds")
+		f.expect("ContentReady", false, "waiting for switched-off content to be removed: cozystack-kafka, cozystack-llm, cozystack-postgres, aep-component-types, aep-builds")
 		f.expect("ContentReady", true, "resource types cozystack-redis")
-		for _, name := range []string{"cozystack-kafka", "cozystack-postgres"} {
+		for _, name := range []string{"cozystack-kafka", "cozystack-llm", "cozystack-postgres"} {
 			if _, err := f.resourceType(name); err == nil {
 				t.Fatal("deselected resource type kept:", name)
 			}

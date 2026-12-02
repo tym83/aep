@@ -17,6 +17,7 @@ import (
 )
 
 type Options struct {
+ AIGatewayURL string
 	ArgoCDHostTemplate, ArgoCDChartURL, VCSWebhookURL string
 	// ArgoCDACMEServer, when set, makes the operator issue the Argo CD host
 	// certificate through cert-manager in the tier cluster with this ACME server.

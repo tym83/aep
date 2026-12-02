@@ -56,6 +56,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	if e != nil {
 		return r.report(ctx, c, "ParameterNotAllowed", e.Error())
 	}
+	if c.Spec.Kind == policy.LLMKind {
+		return r.reconcileLLM(ctx, c, desired)
+	}
 	m := kinds.Table[c.Spec.Kind]
 	if m.AppCluster {
 		return r.reconcileKafka(ctx, c, desired)
@@ -228,6 +231,9 @@ func (r *Reconciler) save(ctx context.Context, c *api.ServiceClaim) (ctrl.Result
 func (r *Reconciler) finalize(ctx context.Context, c *api.ServiceClaim) (ctrl.Result, error) {
 	if !controllerutil.ContainsFinalizer(c, Finalizer) {
 		return ctrl.Result{}, nil
+	}
+	if c.Spec.Kind == policy.LLMKind {
+		return r.finalizeLLM(ctx, c)
 	}
 	kind, name := c.Spec.Kind, policy.Name(r.ClusterID, c.Namespace, c.Name, c.Spec.Resource.Name)
 	if kinds.Table[kind].AppCluster {

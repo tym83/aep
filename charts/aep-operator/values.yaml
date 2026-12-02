@@ -127,3 +127,6 @@ itsm:
   confirmationUrl: ""
   # The change service's oidc.audience; empty adds no audience mapper.
   aepAudience: ""
+
+# Public HTTPS cozyai gateway base URL; empty disables LLM claims.
+aiGatewayURL: ""

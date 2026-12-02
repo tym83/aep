@@ -5,6 +5,7 @@ import (
 	"fmt"
 	api "github.com/tym83/aep/api/v1alpha1"
 	"github.com/tym83/aep/internal/kinds"
+	"github.com/tym83/aep/internal/policy"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"regexp"
@@ -109,7 +110,7 @@ func Validate(o *api.Organization) error {
 			return fmt.Errorf("invalid maxPreset for %s", t)
 		}
 		for _, k := range s.Services.AllowedKinds {
-			if _, ok := kinds.Table[k]; !ok {
+			if _, ok := kinds.Table[k]; !ok && k != policy.LLMKind {
 				return fmt.Errorf("bridge does not support kind %s", k)
 			}
 		}

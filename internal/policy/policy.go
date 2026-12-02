@@ -31,6 +31,7 @@ type BackupConfig struct {
 	RetentionPolicy string `json:"retentionPolicy"`
 }
 type Config struct {
+	AI     *AIConfig     `json:"ai,omitempty"`
 	Backup *BackupConfig `json:"backup,omitempty"`
 	// BackupPolicy names the operator-resolved schedule and class.
 	BackupPolicy string            `json:"backupPolicy,omitempty"`
@@ -62,6 +63,11 @@ func Load(path string) (Config, error) {
 	}
 	if c.BackupPolicy != "" && len(validation.IsDNS1123Subdomain(c.BackupPolicy)) > 0 {
 		return c, fmt.Errorf("invalid backupPolicy reference")
+	}
+	if c.AI != nil {
+		if err := c.AI.Validate(); err != nil {
+			return c, err
+		}
 	}
 	for k, l := range c.Kinds {
 		m, ok := kinds.Table[k]
@@ -203,6 +209,9 @@ func ScaleWithinLimits(l Limits, configs map[string]any) error {
 
 func Validate(c *api.ServiceClaim, cfg Config, allowed []string) (map[string]any, error) {
 	l, ok := cfg.Kinds[c.Spec.Kind]
+	if c.Spec.Kind == LLMKind {
+		l, ok = Limits{AllowedParameters: llmParameters}, cfg.AI != nil
+	}
 	if !ok || !slices.Contains(allowed, c.Spec.Kind) {
 		return nil, fmt.Errorf("kind %q is not allowed", c.Spec.Kind)
 	}
@@ -235,6 +244,9 @@ func Validate(c *api.ServiceClaim, cfg Config, allowed []string) (map[string]any
 			}
 			out[k] = value
 		}
+	}
+	if c.Spec.Kind == LLMKind {
+		return validateLLM(out, cfg.AI)
 	}
 	for _, k := range []string{"resourcesPreset", "size", "replicas"} {
 		if _, ok := out[k]; !ok {
