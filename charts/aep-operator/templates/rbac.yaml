@@ -36,7 +36,7 @@ rules:
   - apiGroups: [""]
     resources: [namespaces]
     verbs: [get, create, patch]
-  # ITSM bridge namespaces the operator created: the ValidatingAdmissionPolicy
+  # ITSM bridge and SRE agent namespaces the operator created: the ValidatingAdmissionPolicy
   # aep-operator-namespace-deletion limits deletion to namespaces it marked.
   - apiGroups: [""]
     resources: [namespaces]

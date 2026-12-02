@@ -22,16 +22,11 @@
   mode trusts only the platform realm. LDAP user federation and social providers
   have no group mapper; their membership stays manual. See
   [organization user access](operator.md#organization-user-access).
-- **One per-organization setting still lives in chart values.** The operator
-  grants the change service and the MCP their organization access from
-  Organization objects (see [component access](operator.md#component-access))
-  and runs each organization's ITSM bridge from `spec.itsm` (see
-  [ITSM bridge](operator.md#itsm-bridge)), but the `aep-mcp` NetworkPolicy
-  admits SRE agents only from the `aep-<org>` namespaces in its
-  `organizations` list. The [platform repository](gitops.md) keeps that list
-  in Git next to the Organization. The ITSM vendor credentials and inbound
-  HMAC keys are still provided per organization as a Secret in the bridge
-  namespace.
+- **Integration runtime credentials remain external.** The operator manages
+  ITSM bridges from `spec.itsm` and SRE agents plus MCP NetworkPolicies from
+  `spec.sreAgent`. The static MCP `organizations` list is no longer needed for
+  managed agents. Vendor/HMAC credentials and SRE LLM/database credentials
+  still come from externally supplied Secrets. See [SRE agent](operator.md#sre-agent).
 - **Git-driven operation leaves a few steps outside Git.** The platform
   repository needs its Git credentials and SOPS key created by hand, the fleet
   chart PVC is staged and each external cluster is joined with `aep-fleet join`
@@ -70,9 +65,9 @@
   default) are ignored. See [production](gitops.md#production).
 - **Keycloak clients outside the organization set stay manual.** The operator
   manages `aep-<org>-argocd`, `aep-change-<org>`, `aep-<org>-publisher` and
-  `aep-itsm-<org>` (see [Keycloak clients](operator.md#keycloak-clients)) only
+  `aep-itsm-<org>` and `aep-<org>-sre-agent` (see [Keycloak clients](operator.md#keycloak-clients)) only
   in Keycloak; another IdP needs them by hand. The portal, CLI, GitLab, change
-  GitOps source (`aep-change-gitops`) and SRE agent (`aep-<org>-sre-agent`)
+  GitOps source (`aep-change-gitops`)
   clients are still provisioned by an administrator. A `publisherClientIDTemplate` that renders a
   shared publisher ID needs that client by hand as well, and the publisher
   credential is written only to `aep-system/workload-publisher` of the nonprod

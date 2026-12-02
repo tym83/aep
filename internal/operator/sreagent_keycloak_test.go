@@ -31,6 +31,15 @@ func TestKeycloakSREAgentClient(t *testing.T) {
 	if len(f.defaultScopes[c.ID]) != 0 {
 		t.Fatal("unexpected scopes", f.defaultScopes[c.ID])
 	}
+	claim := false
+	for _, m := range c.ProtocolMappers {
+		if m.Name == "aep-client-id" && m.Config["claim.name"] == "client_id" && m.Config["claim.value"] == "aep-acme-sre-agent" && m.Config["access.token.claim"] == "true" {
+			claim = true
+		}
+	}
+	if !claim {
+		t.Fatal("missing verified client_id mapper")
+	}
 	audience := 0
 	for _, m := range c.ProtocolMappers {
 		if m.ProtocolMapper == "oidc-audience-mapper" {
@@ -52,7 +61,7 @@ func TestKeycloakSREAgentClient(t *testing.T) {
 	}
 	ns, err := s.r.Management.get(ctx, "v1", "namespaces", "", "aep-acme")
 	if err != nil || ns.GetLabels()[SREAgentNamespaceLabel] != "true" {
-		t.Fatal("bridge namespace", err)
+		t.Fatal("agent namespace", err)
 	}
 
 	// Removing spec.sreAgent removes the owned client and its Secret.
@@ -68,7 +77,7 @@ func TestKeycloakSREAgentClient(t *testing.T) {
 	}
 }
 
-// The hand-installed bridges have a hand-made client and its secret in the
+// The hand-installed agents have a hand-made client and its secret in the
 // credentials Secret: the client is adopted with its secret, and an
 // unlabelled Secret of the same name is adopted keeping its other keys.
 func TestKeycloakSREAgentAdoptsHandMade(t *testing.T) {
@@ -100,7 +109,7 @@ func TestKeycloakSREAgentAdoptsHandMade(t *testing.T) {
 	}
 }
 
-// A Secret of another organization in the bridge namespace is never adopted.
+// A Secret of another organization in the agent namespace is never adopted.
 func TestKeycloakSREAgentRefusesForeignSecret(t *testing.T) {
 	f := newFakeKeycloak()
 	s := sreAgentKeycloakSession(t, f)

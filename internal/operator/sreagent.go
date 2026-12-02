@@ -24,9 +24,6 @@ const (
 	// SREAgentNamespaceLabel marks an agent namespace the operator created; only
 	// such a namespace is deleted with the agent.
 	SREAgentNamespaceLabel = "aep.aenix.io/sre-agent"
-	// DefaultSREAgentNamespaceTemplate names the agent namespace; {org} is the
-	// organization name.
-	DefaultSREAgentNamespaceTemplate = "aep-{org}"
 	// DefaultSREAgentChart is the agent chart in the AEP chart repository.
 	DefaultSREAgentChart = "aep-sre-agent"
 	sreAgentInterval     = "10m"
@@ -62,6 +59,9 @@ func sreAgentReason(err error) string {
 // on upgrade.
 func validateSREAgent(o *api.Organization) error {
 	spec := o.Spec.SREAgent
+	if spec != nil && (spec.SecretName == SREAgentClientSecretName(o.Name) || spec.SecretName == MirrorPullSecret) {
+		return fmt.Errorf("spec.sreAgent.secretName must not name an operator credential Secret")
+	}
 	if spec != nil && (spec.SecretName == "" || spec.LLM.BaseURL == "" || spec.LLM.ModelName == "") {
 		return fmt.Errorf("spec.sreAgent requires secretName, llm.baseUrl and llm.modelName")
 	}

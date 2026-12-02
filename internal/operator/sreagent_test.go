@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	api "github.com/tym83/aep/api/v1alpha1"
+	"github.com/tym83/aep/internal/crdcheck"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -63,7 +64,7 @@ func setSREHelmReady(t *testing.T, s *session, status, reason, message string) {
 	}
 }
 
-func TestSREAgentBridgeLifecycle(t *testing.T) {
+func TestSREAgentLifecycle(t *testing.T) {
 	s := sreAgentSession(t)
 	ctx := context.Background()
 	var waiting *pendingError
@@ -90,7 +91,7 @@ func TestSREAgentBridgeLifecycle(t *testing.T) {
 	if s.sreAgentStepReason() != "" || !strings.Contains(s.sreAgentStepMessage(), "Helm upgrade succeeded") {
 		t.Fatal(s.sreAgentStepReason(), s.sreAgentStepMessage())
 	}
-	// The operator's client Secret in the bridge namespace.
+	// The operator's client Secret in the agent namespace.
 	if _, err = s.r.Management.resource("v1", "secrets", "aep-acme").Create(ctx, func() *unstructured.Unstructured {
 		u := secretObject("aep-acme", SREAgentClientSecretName("acme"), map[string][]byte{"client-secret": []byte("x")})
 		u.SetLabels(map[string]string{OwnerLabel: "org-uid"})
@@ -163,7 +164,7 @@ func TestSREAgentMissingOperatorValues(t *testing.T) {
 	}
 }
 
-// SREAgentBridgeReady is True with NotConfigured without spec.sreAgent, False with the
+// SREAgentReady is True with NotConfigured without spec.sreAgent, False with the
 // release's state otherwise, and never holds the Organization's phase.
 func TestSREAgentConditionStates(t *testing.T) {
 	scheme := runtime.NewScheme()
@@ -207,5 +208,112 @@ func TestSREAgentConditionStates(t *testing.T) {
 				t.Fatalf("phase %s", s.o.Status.Phase)
 			}
 		})
+	}
+}
+
+func TestSREAgentDerivedValues(t *testing.T) {
+	o := organization()
+	o.Spec.SREAgent = sreAgentSpec()
+	opt := sreAgentOptions()
+	opt.ImageRegistryMirror = "mirror.example/cache"
+	hr, err := SREAgentHelmRelease(o, opt, "https://token", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]any{
+		"spec.releaseName": "sre-agent", "spec.storageNamespace": "aep-acme", "spec.chart.spec.chart": "aep-sre-agent", "spec.chart.spec.version": "0.4.0", "spec.chart.spec.sourceRef.namespace": "aep-gitops", "spec.values.organization": "acme", "spec.values.secretName": "sre-runtime", "spec.values.oauthClientSecret.name": "aep-acme-sre-agent-client", "spec.values.oauthClientSecret.key": "client-secret", "spec.values.oauth.tokenUrl": "https://token", "spec.values.llm.baseUrl": "https://llm.example", "spec.values.llm.modelName": "model", "spec.values.jwt.audience": "sre-agent", "spec.values.global.imageRegistry": "mirror.example/cache",
+	} {
+		if got := hrField(t, hr, strings.Split(path, ".")...); got != want {
+			t.Errorf("%s=%v want %v", path, got, want)
+		}
+	}
+	o.Spec.SREAgent.ReportBackend = "postgresql"
+	hr, err = SREAgentHelmRelease(o, opt, "https://token", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := hrField(t, hr, "spec", "values").(M)
+	if _, ok := values["oauthClientSecret"]; ok {
+		t.Fatal("managed secret without client management")
+	}
+	if values["reportBackend"] != "postgresql" {
+		t.Fatal(values)
+	}
+	copy := o.DeepCopy()
+	copy.Spec.SREAgent.LLM.ModelName = "other"
+	if o.Spec.SREAgent.LLM.ModelName != "model" {
+		t.Fatal("deepcopy aliases spec")
+	}
+}
+
+func TestSREAgentNetworkPolicyPruning(t *testing.T) {
+	s := sreAgentSession(t)
+	ctx := context.Background()
+	if err := s.sreAgentNetworkPolicy(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	u, err := s.r.Management.get(ctx, "networking.k8s.io/v1", "networkpolicies", "aep-system", "aep-acme-sre-agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := u.Object["spec"].(M)
+	ingress := spec["ingress"].([]any)[0].(M)
+	peer := ingress["from"].([]any)[0].(M)
+	if peer["namespaceSelector"].(M)["matchLabels"].(M)["kubernetes.io/metadata.name"] != "aep-acme" {
+		t.Fatal(peer)
+	}
+	if peer["podSelector"].(M)["matchLabels"].(M)["app.kubernetes.io/name"] != "aep-sre-agent" {
+		t.Fatal(peer)
+	}
+	foreign := u.DeepCopy()
+	foreign.SetName("foreign")
+	foreign.SetLabels(map[string]string{OwnerLabel: "other", SREAgentNamespaceLabel: "true"})
+	if _, err = s.r.Management.resource("networking.k8s.io/v1", "networkpolicies", "aep-system").Create(ctx, foreign, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	s.r.Options.MCPNamespace = "new-mcp"
+	if err = s.sreAgentNetworkPolicy(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.r.Management.get(ctx, "networking.k8s.io/v1", "networkpolicies", "aep-system", "aep-acme-sre-agent"); !apierrors.IsNotFound(err) {
+		t.Fatal("old policy kept", err)
+	}
+	if err = s.sreAgentNetworkPolicy(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.r.Management.get(ctx, "networking.k8s.io/v1", "networkpolicies", "new-mcp", "aep-acme-sre-agent"); !apierrors.IsNotFound(err) {
+		t.Fatal("policy kept", err)
+	}
+	if _, err = s.r.Management.get(ctx, "networking.k8s.io/v1", "networkpolicies", "aep-system", "foreign"); err != nil {
+		t.Fatal("foreign policy deleted", err)
+	}
+}
+
+func TestSREAgentCRDSchema(t *testing.T) {
+	v, err := crdcheck.Load("../../config/crd/aep.aenix.io_organizations.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{"", "secret", "model", "url"} {
+		o := organization()
+		o.Spec.SREAgent = sreAgentSpec()
+		switch invalid {
+		case "secret":
+			o.Spec.SREAgent.SecretName = "Bad_Secret"
+		case "model":
+			o.Spec.SREAgent.LLM.ModelName = ""
+		case "url":
+			o.Spec.SREAgent.LLM.BaseURL = ""
+		}
+		u, err := runtime.DefaultUnstructuredConverter.ToUnstructured(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u["apiVersion"], u["kind"] = "aep.aenix.io/v1alpha1", "Organization"
+		delete(u, "status")
+		err = v.Validate(u, nil)
+		if (err != nil) != (invalid != "") {
+			t.Fatalf("%s: %v", invalid, err)
+		}
 	}
 }

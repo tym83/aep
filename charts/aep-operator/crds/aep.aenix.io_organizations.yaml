@@ -686,7 +686,10 @@
                     "properties": {
                       "secretName": {
                         "type": "string",
-                        "minLength": 1
+                        "minLength": 1,
+                        "maxLength": 253,
+                        "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$",
+                        "description": "Secret in the bridge namespace with the vendor credentials (ITSM_CLIENT_SECRET or ITSM_TOKEN) and the inbound HMAC keys (ITSM_INBOUND_HMAC_SECRET, ITSM_INBOUND_HMAC_KEY_ID); provided by the platform repository, never written by the operator."
                       },
                       "reportBackend": {
                         "type": "string"

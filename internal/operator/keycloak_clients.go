@@ -275,6 +275,11 @@ func (s *session) clientSecretTarget(ctx context.Context, clientID, secret strin
 		}
 		return c, "aep-system", PublisherStoreSecret, map[string][]byte{"client-id": []byte(clientID), "client-secret": []byte(secret)}, nil
 	case SREAgentClientID(s.o.Name):
+		if secret != "" {
+			if err := validateSREAgent(s.o); err != nil {
+				return nil, "", "", nil, err
+			}
+		}
 		// The bridge pod reads it from its own namespace, which exists
 		// before the Secret is written; removal never creates it.
 		ns := opt.SREAgentNamespace(s.o.Name)

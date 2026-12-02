@@ -1,5 +1,5 @@
-# The operator deletes a namespace only when it created it for an ITSM bridge
-# (label aep.aenix.io/itsm-bridge): RBAC cannot narrow delete by label.
+# The operator deletes only namespaces it created for ITSM bridges or SRE
+# agents, identified by their integration label: RBAC cannot narrow by label.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:

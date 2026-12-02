@@ -1031,3 +1031,61 @@ See [fleet](fleet.md) for approved assignments, OCM hub isolation, outbound-only
 ManifestWork delivery, bootstrap and readiness gates. Tenant clusters retain the
 existing Flux path. See [VCS](vcs.md) for the optional installation-wide GitLab
 profile; the operator never deploys GitLab per organization.
+
+## SRE agent
+
+An optional `Organization.spec.sreAgent` makes the operator run the OpenChoreo
+SRE agent in `aep-<org>`:
+
+```yaml
+spec:
+  sreAgent:
+    llm:
+      baseUrl: https://llm.example.org/v1
+      modelName: model-name
+    secretName: sre-runtime
+    reportBackend: postgresql # optional; chart default
+```
+
+Supply `sre-runtime` in `aep-<org>` with `RCA_LLM_API_KEY` and `SQL_BACKEND_URI`.
+The operator never writes this Secret. With `keycloak.manageClients`, it manages
+`aep-<org>-sre-agent` using the same ownership and adoption rules as ITSM clients,
+reads its existing secret without regenerating it, and writes the separate
+`aep-<org>-sre-agent-client` Secret (`client-id`, `client-secret`, `token-url`).
+The chart's optional `oauthClientSecret: {name, key}` supplies that credential to
+both containers. Without this value, `OAUTH_CLIENT_SECRET` still comes from
+`secretName`, preserving manual installations.
+
+MCP validates the token's issuer, signature, expiry and audience (`aep-mcp`),
+then resolves the organization from the verified `client_id` claim. The operator
+adds an audience mapper and a client-local hardcoded `client_id` mapper, also
+supporting Keycloak versions predating the service-account claim spelling change.
+No extra groups or roles are granted. The agent's inbound `jwt.audience` is a
+separate setting and does not change the outbound MCP audience.
+
+Set operator values `sreAgent.mcpUrl`, `sreAgent.jwt.{issuer,audience,jwksUrl}` and
+optionally `sreAgent.oauth.tokenUrl` (default: the configured Keycloak realm).
+`sreAgent.chart.{name,version,sourceRef}` selects the chart, with the operator
+chart's version as the default. The HelmRelease and Helm release are both named
+`sre-agent`, with storage namespace `aep-<org>`, so Flux adopts an existing
+hand-installed release with that identity. Values for organization, OAuth,
+JWT, LLM, report backend and image mirror are derived from the spec and operator
+settings; Flux drift detection and retry behavior match the ITSM bridge.
+
+The operator also creates `aep-<org>-sre-agent` NetworkPolicy in
+`componentAccess.mcp.serviceAccountNamespace`. It admits TCP 8443 only from
+`aep-<org>` pods matching `componentAccess.mcp.agentLabels` (default
+`app.kubernetes.io/name: aep-sre-agent`) to the `cozystack-mcp` pods of
+`componentAccess.mcp.release`. Match those labels with the MCP chart's
+`networkPolicy.agentLabels`. The chart's static `organizations` list remains
+supported for manual agents, but is no longer needed for managed agents.
+
+`SREAgentReady` is True/NotConfigured without the spec, Pending while Flux
+installs, False/ReleaseFailed with Flux's failure, and True when the current
+release is Ready. Invalid specs and missing operator settings have their own
+reasons. Like `ITSMBridgeReady`, this condition never holds the Organization
+phase. Removing the spec or deleting the Organization removes the owned network
+policy and HelmRelease, waits for Flux uninstallation, and removes the owned
+client Secret. Only namespaces created and labelled by the operator are deleted;
+pre-existing namespaces are never adopted. Namespace deletion admission permits
+only the operator's labelled ITSM and SRE namespaces. Other owners' objects remain.
