@@ -36,6 +36,10 @@ type Options struct {
 	// KeycloakIdPGroupsClaim is the claim (OIDC) or attribute (SAML) of that
 	// provider carrying the external group names.
 	KeycloakIdPGroupsClaim string
+	// KeycloakManageClients lets the operator create, adopt and delete the
+	// organization's Keycloak clients and write their credentials; it takes
+	// effect only with KeycloakEnabled.
+	KeycloakManageClients bool
 	// DefaultControlPlane names the ControlPlane serving Organizations
 	// without controlPlaneRef when no legacy aep-cp kubeconfig is configured.
 	DefaultControlPlane string
@@ -77,7 +81,7 @@ type session struct {
 	resolved *controlPlaneTarget
 }
 
-var conditionTypes = []string{"TenantsReady", ComponentAccessCondition, "ClustersReady", "NetworkPathsReady", "DataPlanesConnected", "PoliciesReady", "OpenChoreoNamespaceReady", "BridgesReady", "AccessReady", "SecretStoreReady", "VCSReady", "ArgoCDReady"}
+var conditionTypes = []string{"TenantsReady", ComponentAccessCondition, "ClustersReady", "NetworkPathsReady", "DataPlanesConnected", "PoliciesReady", "OpenChoreoNamespaceReady", "BridgesReady", "AccessReady", KeycloakClientsCondition, "SecretStoreReady", "VCSReady", "ArgoCDReady"}
 
 func retryLimiter() workqueue.TypedRateLimiter[ctrl.Request] {
 	return workqueue.NewTypedItemExponentialFailureRateLimiter[ctrl.Request](5*time.Millisecond, 2*time.Minute)
@@ -166,6 +170,8 @@ func (s *session) steps() []reconcileStep {
 		{name: "DataPlanesConnected", run: s.connected},
 		{name: "SecretStoreReady", run: s.secretStore},
 		{name: "AccessReady", run: s.access},
+		// Clients after the groups; Argo CD and builds read their Secrets.
+		{name: KeycloakClientsCondition, run: s.keycloakClients, message: s.keycloakClientsMessage},
 		{name: "BridgesReady", run: s.bridges},
 		{name: "VCSReady", run: s.vcs},
 		{name: "ArgoCDReady", run: s.argocd},
@@ -252,6 +258,9 @@ func organizationStepPolicy(o *api.Organization, steps []reconcileStep) []reconc
 		case ComponentAccessCondition:
 			// A missing grant breaks a component for this organization only;
 			// the Organization stays Pending until it is fixed.
+			out[i].nonBlocking, out[i].holdsReady = true, true
+		case KeycloakClientsCondition:
+			// A missing client breaks one feature of this organization only.
 			out[i].nonBlocking, out[i].holdsReady = true, true
 		case "SecretStoreReady":
 			out[i].nonBlocking, out[i].holds, out[i].reason = true, secretStoreHolds, secretStoreReason

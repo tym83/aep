@@ -78,6 +78,7 @@ func parseFlags(fs *flag.FlagSet, args []string) (*operator.Reconciler, *setting
 	fs.StringVar(&o.KeycloakCredentialsSecret, "keycloak-credentials-secret", "", "namespace/name with username and password")
 	fs.StringVar(&o.KeycloakIdPAlias, "keycloak-idp-alias", "", "Realm identity provider whose external groups spec.access maps into AEP groups; empty maps nothing")
 	fs.StringVar(&o.KeycloakIdPGroupsClaim, "keycloak-idp-groups-claim", "groups", "Identity provider claim or SAML attribute carrying external group names")
+	fs.BoolVar(&o.KeycloakManageClients, "keycloak-manage-clients", true, "With keycloak-enabled, create, adopt and delete the per-organization Keycloak clients and write their credential Secrets")
 	fs.StringVar(&o.ChangeRelease, "change-release", "aep-change", "aep-change Helm release whose ServiceAccounts receive access to organization namespaces; empty grants none")
 	fs.StringVar(&o.ChangeNamespace, "change-service-account-namespace", "aep-system", "Namespace of the aep-change release and its ServiceAccounts")
 	fs.StringVar(&o.ChangeSecretNameTemplate, "change-secret-name-template", "aep-change-{org}", "OpenChoreo credential Secret the change controller reads in tenant-<org>; {org} is the organization name")

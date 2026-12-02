@@ -309,6 +309,9 @@ func (s *session) argocd(ctx context.Context) error {
 func (s *session) argoCredentials(ctx context.Context, c *Cluster) error {
 	sec, e := s.r.Management.Kube.CoreV1().Secrets(s.r.Options.Namespace).Get(ctx, "argocd-"+s.o.Name+"-oidc", metav1.GetOptions{})
 	if e != nil {
+		if s.manageKeycloakClients() {
+			return pending("waiting for Secret argocd-%s-oidc of Keycloak client aep-%s-argocd (%s)", s.o.Name, s.o.Name, KeycloakClientsCondition)
+		}
 		return pending("provision management Secret argocd-%s-oidc with clientSecret for Keycloak client aep-%s-argocd", s.o.Name, s.o.Name)
 	}
 	if len(sec.Data["clientSecret"]) == 0 {

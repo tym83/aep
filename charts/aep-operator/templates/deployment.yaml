@@ -81,6 +81,7 @@ spec:
             {{- end }}
             {{- if .Values.keycloak.enabled }}
             - {{ printf "--keycloak-credentials-secret=%s" .Values.keycloak.credentialsSecret | quote }}
+            - {{ printf "--keycloak-manage-clients=%t" (ne .Values.keycloak.manageClients false) | quote }}
             {{- with .Values.keycloak.idpAlias }}
             - {{ printf "--keycloak-idp-alias=%s" . | quote }}
             - {{ printf "--keycloak-idp-groups-claim=%s" $.Values.keycloak.idpGroupsClaim | quote }}

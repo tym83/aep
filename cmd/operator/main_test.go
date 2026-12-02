@@ -82,3 +82,14 @@ func TestParseFlagsComponentAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestParseFlagsKeycloakManageClients(t *testing.T) {
+	fs := flag.NewFlagSet("operator", flag.ContinueOnError)
+	r, _, err := parseFlags(fs, []string{"--aepcp-kubeconfig-secret=a/b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Options.KeycloakManageClients {
+		t.Fatal("client management must default to on")
+	}
+}

@@ -7,8 +7,7 @@
   means no cleanup; a managed ControlPlane hardens itself (`Hardened`) also
   without Organizations, and they report its result. Unlabelled,
   foreign-managed and AEP-labelled offenders require manual review.
-  Report-only mode never deletes. Verify the condition after upgrades; configure
-  distinct `aep-<org>-publisher` IdP clients separately. See
+  Report-only mode never deletes. Verify the condition after upgrades. See
   [operator hardening and flags](operator.md#installation).
 
 - **Admin kubeconfig withholding is an upstream dependency.** Cozystack must expose
@@ -31,6 +30,16 @@
   release per organization whose Roles in `tenant-<org>` and
   `tenant-<org>-<tier>` come from that release's values. After an organization
   is recreated, its ITSM bridge release must be upgraded to restore those Roles.
+- **Keycloak clients outside the organization set stay manual.** The operator
+  manages `aep-<org>-argocd`, `aep-change-<org>` and `aep-<org>-publisher`
+  (see [Keycloak clients](operator.md#keycloak-clients)) only in Keycloak;
+  another IdP needs them by hand. The portal, CLI, GitLab, ITSM
+  (`aep-itsm-<org>`) and SRE agent (`aep-<org>-sre-agent`) clients are still
+  provisioned by an administrator. A `publisherClientIDTemplate` that renders a
+  shared publisher ID needs that client by hand as well, and the publisher
+  credential is written only to `aep-system/workload-publisher` of the nonprod
+  cluster, so a renamed `storeSecrets.publisher` or a workflow plane outside the
+  organization's clusters still needs a copy.
 - **Kafka state is visible only through ServiceClaim status.** Strimzi runs in
   the tier application cluster, which the read API, portal and MCP evidence
   (management-cluster clients) cannot read; Kafka has no backup integration and

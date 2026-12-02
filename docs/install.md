@@ -34,7 +34,7 @@ Choose the following values before installing:
 | Token audience and claims | Both APIs' `oidc.audience`; `usernameClaim` and `groupsClaim` default to `preferred_username` and `groups` |
 | OpenChoreo public API | Change `openchoreo.apiUrl`, e.g. `https://openchoreo.example.org` (base URL, not a Kubernetes API endpoint) |
 | Client-credentials token URL | Change `openchoreo.tokenUrl`, e.g. `https://id.example.org/realms/aep/protocol/openid-connect/token`; each organization Secret can override it |
-| Organizations and credentials | Change `orgNamespaceTemplate`, `openchoreo.secretNameTemplate`, `openchoreo.clientIdTemplate`, and an existing Secret per organization; organization RBAC comes from the operator (`componentAccess.change`), the change `organizations` list is deprecated |
+| Organizations and credentials | Change `orgNamespaceTemplate`, `openchoreo.secretNameTemplate`, `openchoreo.clientIdTemplate`, and a Secret per organization (written by the operator with Keycloak client management, otherwise by hand); organization RBAC comes from the operator (`componentAccess.change`), the change `organizations` list is deprecated |
 | Public API hostnames | Each chart's `ingress.host`, e.g. `change.example.org` and `read.example.org` |
 | Ingress and certificates | Each chart's `ingress.className`, `ingress.tlsSecret`, optionally `ingress.clusterIssuer` |
 | Compliance namespace | Read `complianceNamespace`, matching the operator release namespace |
