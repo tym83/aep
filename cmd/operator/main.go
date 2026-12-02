@@ -29,6 +29,7 @@ func main() {
 // settings are the parsed command line beyond the reconciler options.
 type settings struct {
 	mgmt, fleetHub, fleetCharts, fleetGateway string
+	fleetGitOps                               []string
 	logOpts                                   zap.Options
 }
 
@@ -60,6 +61,18 @@ func parseFlags(fs *flag.FlagSet, args []string) (*operator.Reconciler, *setting
 	fs.StringVar(&cli.fleetHub, "fleet-hub-config", "", "OCM hub config; empty uses management")
 	fs.StringVar(&cli.fleetCharts, "fleet-chart-dir", "", "Enable fleet using locally staged pinned charts")
 	fs.StringVar(&cli.fleetGateway, "fleet-gateway-url", "", "Externally reachable wss:// OpenChoreo gateway")
+	fs.Func("fleet-gitops-identities", "Comma-separated identities (system:serviceaccount:<ns>:<name>) admitted to write GitOps-sourced ExternalClusters; must match the operator chart's admission policy", func(v string) error {
+		cli.fleetGitOps = nil
+		for _, id := range strings.Split(v, ",") {
+			if id = strings.TrimSpace(id); id == "" {
+				continue
+			} else if !strings.HasPrefix(id, "system:serviceaccount:") || strings.Count(id, ":") != 3 {
+				return fmt.Errorf("GitOps identity %q is not a service account", id)
+			}
+			cli.fleetGitOps = append(cli.fleetGitOps, id)
+		}
+		return nil
+	})
 	fs.StringVar(&cli.mgmt, "mgmt-kubeconfig", "", "Management kubeconfig; default in-cluster")
 	fs.StringVar(&o.Namespace, "namespace", "aep-system", "Operator namespace")
 	fs.StringVar(&o.CPSecret, "aepcp-kubeconfig-secret", "", "Management namespace/name Secret, key super-admin.svc")
@@ -164,7 +177,7 @@ func start(r *operator.Reconciler, cli *settings) error {
 				return err
 			}
 		}
-		fleet := &operator.FleetReconciler{Reconciler: r, Hub: hub, Renderer: operator.HelmFleetRenderer{Directory: cli.fleetCharts, Mirror: r.Options.ImageRegistryMirror}, Gateway: cli.fleetGateway}
+		fleet := &operator.FleetReconciler{Reconciler: r, Hub: hub, Renderer: operator.HelmFleetRenderer{Directory: cli.fleetCharts, Mirror: r.Options.ImageRegistryMirror}, Gateway: cli.fleetGateway, GitOpsIdentities: cli.fleetGitOps}
 		if e = ctrl.NewControllerManagedBy(mgr).For(&api.ExternalCluster{}, builder.WithPredicates(operator.FleetPredicate())).Complete(fleet); e != nil {
 			return e
 		}

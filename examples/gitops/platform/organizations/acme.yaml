@@ -1,0 +1,40 @@
+apiVersion: aep.aenix.io/v1alpha1
+kind: Organization
+metadata:
+  name: acme
+spec:
+  displayName: ACME Payments
+  profile: standard
+  costCenter: CC-4711
+  quotas: {cpu: "64", memory: 128Gi, storage: 2Ti, gpu: "0"}
+  environments:
+    - {name: dev, tier: nonprod, changeModel: none}
+    - {name: stage, tier: nonprod, changeModel: none}
+    - {name: prod, tier: prod, changeModel: required}
+    # Served by the external cluster in ../fleet; the names must agree.
+    - {name: prod-east, tier: prod, changeModel: required, dataPlane: {external: aws-east}}
+  tiers:
+    nonprod:
+      cluster:
+        version: v1.35
+        nodeGroups:
+          md0: {minReplicas: 2, maxReplicas: 3, instanceType: u1.large}
+      services: {allowedKinds: [Postgres, Redis, Kafka], maxPreset: u1.large}
+    prod:
+      cluster:
+        version: v1.35
+        nodeGroups:
+          md0: {minReplicas: 3, maxReplicas: 4, instanceType: u1.large}
+      services: {allowedKinds: [Postgres, Redis], maxPreset: u1.large}
+  access:
+    developer: [AD-ACME-Dev]
+    platform: [AD-ACME-Platform]
+    approver: [AD-ACME-CAB]
+    admin: [AD-ACME-Admins]
+    auditor: [AD-ACME-Audit]
+  vcs:
+    provider: gitlab
+    url: https://git.example.org
+    groupPath: engineering/acme
+    credentialsSecretRef: {name: acme-vcs}
+    readCredentialsSecretRef: {name: acme-vcs-read}

@@ -1,0 +1,41 @@
+# Release name and namespace match the operator's componentAccess.change.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: aep-change
+  namespace: aep-gitops
+spec:
+  interval: 10m
+  releaseName: aep-change
+  targetNamespace: aep-system
+  storageNamespace: aep-system
+  chart:
+    spec:
+      chart: aep-change
+      version: 0.1.5
+      sourceRef:
+        kind: HelmRepository
+        name: aep
+  install:
+    crds: Create
+  upgrade:
+    crds: CreateReplace
+  values:
+    global:
+      aepVersion: ${AEP_VERSION}
+      imageRegistry: "${AEP_IMAGE_REGISTRY}"
+    orgNamespaceTemplate: tenant-{org}
+    oidc:
+      issuer: https://id.example.org/realms/aep
+      audience: aep-portal
+    openchoreo:
+      apiUrl: https://api.cp.example.org
+      tokenUrl: https://id.example.org/realms/aep/protocol/openid-connect/token
+      clientIdTemplate: aep-change-{org}
+      secretNameTemplate: aep-change-{org}
+    ingress:
+      enabled: true
+      className: tenant-root
+      host: change.example.org
+      tlsSecret: change-public-tls
+      clusterIssuer: letsencrypt-prod

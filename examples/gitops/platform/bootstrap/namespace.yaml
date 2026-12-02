@@ -1,0 +1,7 @@
+# Flux objects of the platform repository live here. Only platform
+# administrators may write Flux objects in this namespace: a Kustomization
+# here can impersonate the aep-fleet-gitops ServiceAccount.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aep-gitops

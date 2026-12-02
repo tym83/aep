@@ -1,0 +1,67 @@
+{{- $ids := include "aep.gitopsIdentities" . | fromJsonArray }}
+{{- if and .Values.fleet.enabled $ids }}
+# Git-driven cluster attachment: the reviewed platform repository replaces the
+# cluster-attach ChangeRequest, so only the configured GitOps identities may
+# write assignments with `source: GitOps`, and they may write nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: aep-fleet-gitops
+rules:
+  - apiGroups: [aep.aenix.io]
+    resources: [externalclusters]
+    verbs: [get, list, watch, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: aep-fleet-gitops
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: aep-fleet-gitops
+subjects:
+  {{- range .Values.fleet.gitops.serviceAccounts }}
+  - {kind: ServiceAccount, name: {{ .name | quote }}, namespace: {{ .namespace | quote }}}
+  {{- end }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: aep-externalcluster-gitops
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [aep.aenix.io]
+        apiVersions: [v1alpha1]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [externalclusters]
+  matchConditions:
+    # The operator adds and releases its finalizer and deletes assignments
+    # of a deleted Organization.
+    - name: operator-exemption
+      expression: {{ printf "request.userInfo.username != 'system:serviceaccount:%s:aep-operator'" .Release.Namespace | quote }}
+  variables:
+    # The operator compares this literal list with its --fleet-gitops-identities.
+    - name: writers
+      expression: {{ toJson $ids | quote }}
+    - name: gitops
+      expression: "(object != null && has(object.spec.source) && object.spec.source == 'GitOps') || (oldObject != null && has(oldObject.spec.source) && oldObject.spec.source == 'GitOps')"
+    - name: writer
+      expression: "request.userInfo.username in variables.writers"
+  validations:
+    # Deletion stays open to the change controller's approved cluster-detach.
+    - expression: "request.operation == 'DELETE' || !variables.gitops || variables.writer"
+      message: GitOps cluster assignments are written only by the configured GitOps identities.
+    - expression: "!variables.writer || variables.gitops"
+      message: GitOps identities may manage only assignments with source GitOps.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: aep-externalcluster-gitops
+spec:
+  policyName: aep-externalcluster-gitops
+  validationActions: [Deny]
+{{- end }}

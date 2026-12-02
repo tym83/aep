@@ -1,0 +1,7 @@
+# Encrypt input Secrets before committing them:
+#   sops --encrypt --in-place secrets/sops/<file>.yaml
+# Replace the recipient with the public key of the age key in aep-gitops/sops-age.
+creation_rules:
+  - path_regex: secrets/sops/.*\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    age: REPLACE_WITH_AGE_PUBLIC_KEY

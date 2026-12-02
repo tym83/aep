@@ -1,0 +1,17 @@
+# The one place for the release and the registry. Every Kustomization below
+# substitutes these values (postBuild.substituteFrom).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aep-platform-settings
+  namespace: aep-gitops
+data:
+  # AEP build version for own images (global.aepVersion). Chart versions are
+  # pinned in each HelmRelease; bump both together from release/manifest.yaml.
+  AEP_VERSION: v0.3.0
+  # OCI repository holding the AEP charts. Air gap:
+  # <mirror>/ghcr.io/tym83/aep/charts, e.g. registry.example.com/aep/ghcr.io/tym83/aep/charts
+  AEP_CHART_REGISTRY: ghcr.io/tym83/aep/charts
+  # Image mirror prefix (global.imageRegistry); empty pulls from upstream.
+  # Air gap: registry.example.com/aep
+  AEP_IMAGE_REGISTRY: ""

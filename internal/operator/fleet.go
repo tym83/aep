@@ -26,6 +26,31 @@ type FleetReconciler struct {
 	Hub      *Cluster
 	Renderer FleetRenderer
 	Gateway  string
+	// GitOpsIdentities are the identities the operator chart admits to write
+	// GitOps-sourced assignments; empty rejects every such assignment.
+	GitOpsIdentities []string
+}
+
+// verifyAssignment adds the operator's own configuration to the shared check:
+// the live GitOps admission policy must admit exactly the configured writers.
+func (f *FleetReconciler) verifyAssignment(ctx context.Context, ec *api.ExternalCluster) error {
+	if e := change.VerifyExternalApproval(ctx, f.Client, ec); e != nil || ec.Spec.Source != api.ExternalClusterSourceGitOps {
+		return e
+	}
+	want := slices.Clone(f.GitOpsIdentities)
+	slices.Sort(want)
+	want = slices.Compact(want)
+	if len(want) == 0 {
+		return &change.ApprovalMismatchError{Message: "GitOps assignments are disabled in the operator"}
+	}
+	live, e := change.GitOpsWriters(ctx, f.Client)
+	if e != nil {
+		return e
+	}
+	if !slices.Equal(live, want) {
+		return &change.ApprovalMismatchError{Message: "GitOps admission policy writers differ from the operator configuration"}
+	}
+	return nil
 }
 
 func FleetID(ec *api.ExternalCluster) string {
@@ -113,7 +138,7 @@ func (f *FleetReconciler) reconcileFleet(ctx context.Context, ec *api.ExternalCl
 			fleetCondition(ec, "Registered", false, "Pending", "Waiting for assignment detach: "+other.Name)
 			return nil
 		}
-		err := change.VerifyExternalApproval(ctx, f.Client, &other)
+		err := f.verifyAssignment(ctx, &other)
 		if err != nil {
 			var mismatch *change.ApprovalMismatchError
 			if errors.As(err, &mismatch) {
@@ -126,7 +151,7 @@ func (f *FleetReconciler) reconcileFleet(ctx context.Context, ec *api.ExternalCl
 			return nil
 		}
 	}
-	if e := change.VerifyExternalApproval(ctx, f.Client, ec); e != nil {
+	if e := f.verifyAssignment(ctx, ec); e != nil {
 		var mismatch *change.ApprovalMismatchError
 		if !errors.As(e, &mismatch) {
 			return e

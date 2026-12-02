@@ -93,3 +93,27 @@ func TestParseFlagsKeycloakManageClients(t *testing.T) {
 		t.Fatal("client management must default to on")
 	}
 }
+
+func TestParseFlagsFleetGitOpsIdentities(t *testing.T) {
+	parse := func(v string) ([]string, error) {
+		fs := flag.NewFlagSet("operator", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		_, cli, err := parseFlags(fs, []string{"--default-control-plane=default", "--fleet-gitops-identities=" + v})
+		if err != nil {
+			return nil, err
+		}
+		return cli.fleetGitOps, nil
+	}
+	if ids, err := parse(""); err != nil || len(ids) != 0 {
+		t.Fatalf("empty flag: %v %v", ids, err)
+	}
+	ids, err := parse("system:serviceaccount:aep-gitops:aep-fleet-gitops, system:serviceaccount:b:c")
+	if err != nil || strings.Join(ids, ",") != "system:serviceaccount:aep-gitops:aep-fleet-gitops,system:serviceaccount:b:c" {
+		t.Fatalf("%v %v", ids, err)
+	}
+	for _, bad := range []string{"kubernetes-admin", "system:serviceaccount:only-namespace", "system:serviceaccount:a:b:c"} {
+		if _, err := parse(bad); err == nil {
+			t.Fatalf("accepted %q", bad)
+		}
+	}
+}

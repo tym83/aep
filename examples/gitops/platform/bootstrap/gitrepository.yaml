@@ -1,0 +1,14 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: aep-platform
+  namespace: aep-gitops
+spec:
+  interval: 1m
+  url: https://git.example.org/platform/aep-platform.git
+  ref:
+    branch: main
+  # Read-only deploy credentials (username/password or identity/known_hosts),
+  # created by hand in aep-gitops; omit for a public repository.
+  secretRef:
+    name: aep-platform-git

@@ -106,6 +106,12 @@ func VerifyExternalApproval(ctx context.Context, c client.Reader, ec *api.Extern
 	if ec.Namespace != OrgNamespace("", ec.Spec.Organization) {
 		return approvalMismatch("assignment namespace does not match organization")
 	}
+	if ec.Spec.Source == api.ExternalClusterSourceGitOps {
+		return verifyGitOpsAssignment(ctx, c, ec)
+	}
+	if ec.Spec.Source != "" {
+		return approvalMismatch("unknown assignment source %q", ec.Spec.Source)
+	}
 	cr := &api.ChangeRequest{}
 	if e := c.Get(ctx, client.ObjectKey{Namespace: ec.Namespace, Name: ec.Spec.ChangeRequestRef}, cr); e != nil {
 		return e

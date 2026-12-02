@@ -1,0 +1,12 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aep-platform
+  namespace: aep-gitops
+spec:
+  interval: 10m
+  sourceRef:
+    kind: GitRepository
+    name: aep-platform
+  path: ./clusters/management
+  prune: true
