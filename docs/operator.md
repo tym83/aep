@@ -145,6 +145,9 @@ for future accounting integrations, not billing implementation.
    and wait for each child sequentially. Gateway, ingress, etcd, monitoring and
    seaweedfs are disabled; host is empty. Install the root etcd/ingress workaround
    **before** waiting for clusters, because etcd connectivity is a prerequisite.
+   Once the tenants are Ready, grant the AEP components (change service, MCP)
+   access to the tenant namespaces, reported by `ComponentAccessReady`; see
+   [component access](#component-access).
 2. Create `Kubernetes/apps` and `KubernetesNodes/apps-md0` in each tier namespace,
    using replicated storage, cert-manager and Gateway API addons. Check Kamaji's
    version status, current addon HelmRelease conditions, and at least md0's minimum
@@ -286,6 +289,38 @@ realm, so it needs `CustomConfig` for an AEP realm. The management operator
 needs `bind` on `cozy:tenant:view|use|admin` and `cozy:tenant:dashboard`; the
 chart grants exactly these.
 
+## Component access
+
+AEP components that run once per management cluster need rights in every
+organization's namespaces. The operator derives these grants from the
+Organization objects, so adding an Organization to Git is enough: no chart
+lists organizations, and a recreated Organization gets its access back on the
+next reconcile.
+
+| Component | Namespace | Object | Grants |
+|---|---|---|---|
+| Change service (`aep-change` chart) | `tenant-<org>` | RoleBinding `aep:<ns>-<release>-org-api` to the chart's ClusterRole `<ns>-<release>-org-api`, subject ServiceAccount `<release>-api` | changerequests get/list/create/delete, changerequests/status get/update/patch |
+| | `tenant-<org>` | RoleBinding `aep:<ns>-<release>-org-controller` to the chart's ClusterRole `<ns>-<release>-org-controller`, subject `<release>-controller` | changerequests/status get/update/patch, externalclusters get/list/create/delete, leases get/create/update/delete |
+| | `tenant-<org>` | Role and RoleBinding `aep:<ns>-<release>-credentials`, subject `<release>-controller` | get on the Secret named by `--change-secret-name-template` |
+| MCP (`aep-mcp` chart) | `tenant-<org>-<tier>` | RoleBinding `aep:<ns>-<release>-tenant` to the chart's ClusterRole `<ns>-<release>-tenant`, subject ServiceAccount `<release>` | get/list on the fixed evidence resources, see [AI](ai.md) |
+
+The rights themselves live in ClusterRoles shipped by the component charts, so
+the operator holds only `bind` on exactly these ClusterRole names (chart values
+`componentAccess`), not the rights. The credential Role is per organization
+because the Secret name differs; the operator holds Secret get itself. The
+objects carry the organization owner label and
+`aep.aenix.io/component-access=true`. Bindings are named after their role,
+because a RoleBinding's roleRef is immutable: renaming a release creates new
+bindings and prunes the old ones. An empty release (`--change-release=`,
+`--mcp-release=`) removes that component's grants; deleting the Organization
+removes all of them. They have other names than the deprecated static Roles of
+the charts' `organizations` lists, which keep working alongside for one release.
+
+`ComponentAccessReady` does not block the other steps, but a failure keeps the
+Organization `Pending`. The usual cause is an operator chart whose
+`componentAccess` values name a different release than the component chart, so
+the API server refuses the binding (`bind` missing).
+
 ## Flags
 
 | Flag | Default / meaning |
@@ -302,6 +337,11 @@ chart grants exactly these.
 | `--bridge-image` | Required |
 | `--prune-bootstrap-bindings` | `true`; false only reports unsafe installation bindings |
 | `--bootstrap-binding-system-clients` | Comma-separated client IDs; defaults to `openchoreo-backstage-client,openchoreo-observer-resource-reader-client,openchoreo-rca-agent,openchoreo-finops-agent`; empty exempts none |
+| `--change-release` | `aep-change`; release of the `aep-change` chart whose ServiceAccounts get organization access (chart `componentAccess.change.release`); empty grants none, see [component access](#component-access) |
+| `--change-service-account-namespace` | `aep-system`; namespace of that release (chart `componentAccess.change.serviceAccountNamespace`) |
+| `--change-secret-name-template` | `aep-change-{org}`; must match the change chart's `openchoreo.secretNameTemplate` (chart `componentAccess.change.secretNameTemplate`) |
+| `--mcp-release` | `cozystack-mcp`; release of the `aep-mcp` chart whose ServiceAccount reads tier namespaces (chart `componentAccess.mcp.release`); empty grants none |
+| `--mcp-service-account-namespace` | `aep-system`; namespace of that release (chart `componentAccess.mcp.serviceAccountNamespace`) |
 | `--keycloak-enabled` | `false` |
 | `--keycloak-url` | Required when enabled; trusted HTTPS endpoint |
 | `--keycloak-realm` | Required when enabled; existing isolated realm |
@@ -575,8 +615,9 @@ first, which also fixes organizations created by older releases.
 
 Stop user writes before confirming deletion. Stage 1 does not provide an atomic
 cross-cluster write freeze; the deletion preflight is not a transaction. Deletion
-removes the user access RoleBindings in `tenant-<org>` and `cozy-public`; those in
-tier namespaces and clusters go with them. Keycloak groups and identity provider
+removes the user access RoleBindings in `tenant-<org>` and `cozy-public` and the
+component access Role and RoleBindings in `tenant-<org>`; those in tier
+namespaces and clusters go with them. Keycloak groups and identity provider
 mappers remain for audit and cleanup by an administrator.
 
 If an operator token expires during a long outage, remove only the matching owned

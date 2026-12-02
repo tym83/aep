@@ -159,6 +159,19 @@ RBAC examples: `config/change/rbac.yaml`. The controller needs
 changerequests (+status), leases and per-org Secrets; the API needs
 changerequests create/read and status update. Neither needs anything else.
 
+With the `charts/aep-change` chart, the organization rights come from the AEP
+operator, not from a list in the chart's values. The chart ships the
+ClusterRoles `<namespace>-<release>-org-api` and
+`<namespace>-<release>-org-controller`; for every Organization the operator
+binds them to the `<release>-api` and `<release>-controller` ServiceAccounts
+in `tenant-<org>` and adds a Role that lets the controller read the
+organization's credential Secret. A new or recreated Organization therefore
+gets working change access without a chart upgrade, and a deleted one loses
+it. The operator's `componentAccess.change` values must name the release; see
+[component access](operator.md#component-access). The chart's
+`organizations` list is deprecated: it still renders the old static Roles for
+one release.
+
 Tokens for the OpenChoreo API are client-credentials of `aep-change-<org>`,
 cached per credential set; rotating the Secret takes effect on the next
 reconcile without a restart.

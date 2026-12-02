@@ -23,6 +23,14 @@
   mode trusts only the platform realm. LDAP user federation and social providers
   have no group mapper; their membership stays manual. See
   [organization user access](operator.md#organization-user-access).
+- **Two per-organization settings still live in chart values.** The operator
+  grants the change service and the MCP their organization access from
+  Organization objects (see [component access](operator.md#component-access)),
+  but the `aep-mcp` NetworkPolicy admits SRE agents only from the `aep-<org>`
+  namespaces in its `organizations` list, and the ITSM bridge is one Helm
+  release per organization whose Roles in `tenant-<org>` and
+  `tenant-<org>-<tier>` come from that release's values. After an organization
+  is recreated, its ITSM bridge release must be upgraded to restore those Roles.
 - **Kafka state is visible only through ServiceClaim status.** Strimzi runs in
   the tier application cluster, which the read API, portal and MCP evidence
   (management-cluster clients) cannot read; Kafka has no backup integration and

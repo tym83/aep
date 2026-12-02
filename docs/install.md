@@ -34,7 +34,7 @@ Choose the following values before installing:
 | Token audience and claims | Both APIs' `oidc.audience`; `usernameClaim` and `groupsClaim` default to `preferred_username` and `groups` |
 | OpenChoreo public API | Change `openchoreo.apiUrl`, e.g. `https://openchoreo.example.org` (base URL, not a Kubernetes API endpoint) |
 | Client-credentials token URL | Change `openchoreo.tokenUrl`, e.g. `https://id.example.org/realms/aep/protocol/openid-connect/token`; each organization Secret can override it |
-| Organizations and credentials | Change `organizations`, `orgNamespaceTemplate`, `openchoreo.secretNameTemplate`, `openchoreo.clientIdTemplate`, and an existing Secret per organization |
+| Organizations and credentials | Change `orgNamespaceTemplate`, `openchoreo.secretNameTemplate`, `openchoreo.clientIdTemplate`, and an existing Secret per organization; organization RBAC comes from the operator (`componentAccess.change`), the change `organizations` list is deprecated |
 | Public API hostnames | Each chart's `ingress.host`, e.g. `change.example.org` and `read.example.org` |
 | Ingress and certificates | Each chart's `ingress.className`, `ingress.tlsSecret`, optionally `ingress.clusterIssuer` |
 | Compliance namespace | Read `complianceNamespace`, matching the operator release namespace |
@@ -188,7 +188,6 @@ Create `change-values.yaml`:
 ```yaml
 image:
   tag: REPLACE_TAG
-organizations: [acme]
 orgNamespaceTemplate: tenant-{org}
 oidc:
   issuer: https://id.example.org/realms/aep
@@ -233,9 +232,13 @@ Both services use their own in-cluster ServiceAccount; no kubeconfig is mounted.
 The API listens on port 8080. Its chart requires an audience even though the binary
 allows omitting that check. The controller watches ChangeRequests cluster-wide
 because the binary has no namespace-filter flag. Write permissions and access to
-the exact credential Secret are scoped to the configured organization namespaces.
-Add every new organization to `organizations` and upgrade the release before using
-its change API. The API has no Secret or Lease permissions.
+the exact credential Secret are scoped to organization namespaces: the AEP
+operator binds the chart's `<namespace>-<release>-org-api|controller`
+ClusterRoles in `tenant-<org>` for every Organization, so a new organization
+needs no chart upgrade. If the release is not `aep-change` in `aep-system`, set
+the operator's `componentAccess.change` values to match (see
+[component access](operator.md#component-access)). The chart's
+`organizations` list is deprecated. The API has no Secret or Lease permissions.
 
 Per-binding Leases live alongside ChangeRequests in the organization namespace.
 The leader election Lease lives in `controller.leaseNamespace` (empty means the
