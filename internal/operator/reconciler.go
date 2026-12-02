@@ -62,6 +62,21 @@ type Options struct {
 	// MCPRelease is the aep-mcp Helm release whose ServiceAccount <release> in
 	// MCPNamespace reads every tier namespace; empty grants none.
 	MCPRelease, MCPNamespace string
+	// ITSMNamespaceTemplate names the bridge namespace of an Organization
+	// with spec.itsm; {org} is the organization name.
+	ITSMNamespaceTemplate string
+	// ITSMChartName, ITSMChartVersion and ITSMChartSource* select the
+	// aep-itsm-bridge chart the bridge HelmReleases install; an empty
+	// version follows the newest chart of the source.
+	ITSMChartName, ITSMChartVersion                                    string
+	ITSMChartSourceKind, ITSMChartSourceName, ITSMChartSourceNamespace string
+	// ITSMAEPURL is the change service URL, ITSMAEPTokenURL the token
+	// endpoint (default the Keycloak realm's), ITSMConfirmationURL the
+	// approval UI base URL the bridge links to.
+	ITSMAEPURL, ITSMAEPTokenURL, ITSMConfirmationURL string
+	// ITSMAEPAudience, when set, is added to the access tokens of the
+	// aep-itsm-<org> clients: the change service's oidc.audience.
+	ITSMAEPAudience string
 }
 type Reconciler struct {
 	client.Client
@@ -93,9 +108,12 @@ type session struct {
 	// projectBindingsMessage is the ProjectBindingsReady message after a
 	// successful step.
 	projectBindingsMessage string
+	// itsmMessage and itsmOKReason are the ITSMBridgeReady message and
+	// reason after a successful step.
+	itsmMessage, itsmOKReason string
 }
 
-var conditionTypes = []string{"TenantsReady", ComponentAccessCondition, "ClustersReady", "NetworkPathsReady", "DataPlanesConnected", "PoliciesReady", "OpenChoreoNamespaceReady", "BridgesReady", "AccessReady", KeycloakClientsCondition, "SecretStoreReady", "VCSReady", GitOpsCondition, ProjectBindingsCondition, "ArgoCDReady"}
+var conditionTypes = []string{"TenantsReady", ComponentAccessCondition, "ClustersReady", "NetworkPathsReady", "DataPlanesConnected", "PoliciesReady", "OpenChoreoNamespaceReady", "BridgesReady", "AccessReady", KeycloakClientsCondition, "SecretStoreReady", "VCSReady", GitOpsCondition, ProjectBindingsCondition, "ArgoCDReady", ITSMCondition}
 
 func retryLimiter() workqueue.TypedRateLimiter[ctrl.Request] {
 	return workqueue.NewTypedItemExponentialFailureRateLimiter[ctrl.Request](5*time.Millisecond, 2*time.Minute)
@@ -195,6 +213,9 @@ func (s *session) steps() []reconcileStep {
 		// first environment binding; production is never bound.
 		{name: ProjectBindingsCondition, run: s.projectBindings, message: func() string { return s.projectBindingsMessage }},
 		{name: "ArgoCDReady", run: s.argocd},
+		// The bridge reads ChangeRequests in tenant-<org> and authenticates
+		// with the client written by the Keycloak step.
+		{name: ITSMCondition, run: s.itsm, message: s.itsmStepMessage, okReason: s.itsmStepReason, reason: itsmReason},
 	}
 }
 
@@ -215,6 +236,8 @@ type reconcileStep struct {
 	reason func(error) string
 	// message replaces the success message.
 	message func() string
+	// okReason, when it returns non-empty, replaces the success reason.
+	okReason func() string
 }
 
 // stepStatus is the status surface of a resource driven by runReconcileSteps.
@@ -270,6 +293,11 @@ func organizationStepPolicy(o *api.Organization, steps []reconcileStep) []reconc
 		case GitOpsCondition:
 			// Repository content is the developers'; a failing revision
 			// does not hold the Organization.
+			out[i].nonBlocking = true
+		case ITSMCondition:
+			// Like the organization repository, the bridge is one
+			// integration: an install in progress or a failing release does
+			// not hold the Organization.
 			out[i].nonBlocking = true
 		case ProjectBindingsCondition:
 			// A project that cannot be bound breaks that project only.
@@ -359,7 +387,13 @@ func runReconcileSteps(ctx context.Context, st stepStatus, steps []reconcileStep
 			if step.message != nil {
 				message = step.message()
 			}
-			st.setCondition(step.name, true, "Reconciled", message)
+			reason := "Reconciled"
+			if step.okReason != nil {
+				if custom := step.okReason(); custom != "" {
+					reason = custom
+				}
+			}
+			st.setCondition(step.name, true, reason, message)
 		}
 	}
 	if held {

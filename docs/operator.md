@@ -230,6 +230,9 @@ for future accounting integrations, not billing implementation.
 12. Bind every Project to the first environment of its DeploymentPipeline
     when that environment is nonprod (`ProjectBindingsReady`, see
     [project bindings](#project-bindings)).
+13. With `spec.itsm`, run the organization's ITSM bridge: its namespace and a
+    Flux HelmRelease of the `aep-itsm-bridge` chart (`ITSMBridgeReady`, see
+    [ITSM bridge](#itsm-bridge)).
 
 The conditions carry observedGeneration; errors return through the
 controller workqueue's exponential backoff. Successful organizations poll every
@@ -368,6 +371,7 @@ on for the organization:
 | `aep-<org>-argocd` | `spec.tiers.nonprod.argocd.enabled` | Confidential, authorization-code flow only, redirect URI `https://<Argo CD host>/auth/callback`, default client scope `groups` | Management Secret `<operator namespace>/argocd-<org>-oidc`, key `clientSecret` |
 | `aep-change-<org>` | `--change-release` is set | Confidential, client-credentials grant only (service account), no other flows | Management Secret `tenant-<org>/<--change-secret-name-template>`, keys `client-id`, `client-secret`, `token-url` |
 | `aep-<org>-publisher` | `spec.vcs` is set (the build organizations) | Same as `aep-change-<org>` | Secret `aep-system/workload-publisher` in the nonprod cluster, keys `client-id`, `client-secret`, read by the workflow plane's store as `storeSecrets.publisher` |
+| `aep-itsm-<org>` | `spec.itsm` is set | Same as `aep-change-<org>`, plus default client scope `groups`, service account in realm group `aep-<org>-itsm` and, with `--itsm-aep-audience`, an audience mapper `aep-audience` | Management Secret `<bridge namespace>/aep-itsm-<org>-client`, keys `client-id`, `client-secret`, `token-url`, read by the bridge as `AEP_CLIENT_SECRET`; see [ITSM bridge](#itsm-bridge) |
 
 The ControlPlane reconciler manages one more client per managed ControlPlane,
 `aep-openbao-<name>`, owned through attribute `aep.aenix.io/control-plane`
@@ -415,6 +419,108 @@ realm. Besides `manage-users` (groups) and `manage-identity-providers`
 `view-clients` on the managed realm (roles of its `<realm>-realm` client in the
 master realm, or of `realm-management` for an account of the realm itself).
 `manage-clients` also covers creating the `groups` client scope.
+
+## ITSM bridge
+
+An Organization with `spec.itsm` gets its [ITSM bridge](itsm.md) from the
+operator, so adding an organization needs no Helm release, Keycloak client or
+client secret by hand:
+
+```yaml
+spec:
+  itsm:
+    adapter: servicenow            # servicenow, jira or webhook
+    vendorUrl: https://acme.service-now.com
+    credentialsSecret: itsm-acme   # in the bridge namespace, from the platform repository
+    config:                        # adapter keys of the chart's config block
+      tokenUrl: https://acme.service-now.com/oauth_token.do
+      assignmentGroup: 0123456789abcdef0123456789abcdef
+      mirrorSince: "2026-12-01T00:00:00Z"
+    tiers: [nonprod, prod]         # default: every tier of the organization
+```
+
+`credentialsSecret` names a Secret in the bridge namespace that holds the
+vendor credentials (`ITSM_CLIENT_SECRET` for ServiceNow, `ITSM_TOKEN` for Jira)
+and the inbound HMAC keys (`ITSM_INBOUND_HMAC_SECRET`,
+`ITSM_INBOUND_HMAC_KEY_ID`). The operator never writes it; the platform
+repository provides it as a SOPS Secret or an ExternalSecret. `config` takes
+any adapter key of the chart (`assignmentGroup`, `jiraProject`,
+`jiraServiceDesk`, `jiraRequestType`, `jiraEmail`, `jiraDecisionStatuses`,
+`jiraTransitions`, `mirrorSince`, `syncCmdb`, `services`, `standardTemplate`,
+`companySysId`, `tokenUrl`, `clientId`). The keys the operator derives,
+`organization`, `changeNamespace`, `aepUrl`, `aepTokenUrl`, `aepClientId`,
+`confirmationUrl`, `adapter` and `vendorUrl`, are refused with
+`ITSMBridgeReady` reason `InvalidSpec`, and nothing is installed.
+
+For each such Organization the operator creates:
+
+- the namespace `itsm-<org>` (`--itsm-namespace-template`, chart
+  `itsm.namespaceTemplate`), unless it exists. A namespace it creates carries
+  the owner label and `aep.aenix.io/itsm-bridge=true`; an existing one, such
+  as a namespace the platform repository declares, is used as it is and never
+  adopted;
+- with `--keycloak-manage-clients`, the client `aep-itsm-<org>` and its Secret
+  `aep-itsm-<org>-client` in that namespace (see
+  [Keycloak clients](#keycloak-clients));
+- with an authenticated registry mirror, the pull Secret `aep-mirror-pull`;
+- the Flux HelmRelease `itsm` in that namespace, with `releaseName: itsm` and
+  `storageNamespace` set to the namespace, drift detection enabled, three
+  install and upgrade remediation retries and a 10-minute interval. It installs
+  `itsm.chart.name` from `itsm.chart.sourceRef` (default HelmRepository
+  `aep-gitops/aep`) at `itsm.chart.version`, which defaults to the operator
+  chart's own version: release charts share one version.
+
+The release values are derived. `config.organization` is the organization,
+`config.changeNamespace` is `tenant-<org>`, `config.aepUrl` and
+`config.confirmationUrl` come from `itsm.aepUrl` and `itsm.confirmationUrl`,
+`config.aepTokenUrl` from `itsm.aepTokenUrl` or else the Keycloak realm's token
+endpoint, `config.aepClientId` is `aep-itsm-<org>`, and `config.clientId` (the
+vendor OAuth client) defaults to `aep-itsm-<org>` unless `spec.itsm.config`
+sets it. `adapter`, `vendorUrl`, the other `config` keys, `credentialsSecret`
+and `tiers` come from `spec.itsm`; `global.imageRegistry` and, with an
+authenticated mirror, `global.imagePullSecrets` come from the operator's
+registry settings. With client management the release sets `aepClientSecret`
+to the operator's Secret, so the pod reads `AEP_CLIENT_SECRET` from it and
+everything else from `credentialsSecret`; without it the pod reads
+`AEP_CLIENT_SECRET` from `credentialsSecret` as before. Drift detection
+restores the bridge Roles in `tenant-<org>` and `tenant-<org>-<tier>` when an
+Organization and its tenants are recreated.
+
+The change service authenticates the bridge like any caller: it verifies the
+token against the realm issuer (and `oidc.audience`, when the `aep-change`
+chart sets one) and lets members of any `aep-<org>-*` group read the
+organization's changes and post notes. A `service-account-` user can never
+record a decision, and its notes are recorded with `source: itsm`. The operator
+therefore puts the client's service account into `aep-<org>-itsm`, which is
+not an organization role: it grants no change creation, no tenant access and no
+OpenChoreo rights. It gives the client the `groups` scope, so tokens carry the
+claim, and, when `itsm.aepAudience` is set to the change service's
+`oidc.audience`, an audience mapper.
+
+The operator watches the HelmRelease and reports `ITSMBridgeReady`: True with
+reason `NotConfigured` without `spec.itsm`, True with the HelmRelease message
+when it is Ready, `Pending` while Flux installs or upgrades, and False with
+reason `ReleaseFailed` and Flux's message when the release fails. Missing
+operator values (`itsm.aepUrl`, `itsm.confirmationUrl`, a token endpoint) give
+reason `NotConfigured`. Like `GitOpsReady`, the condition never holds the
+Organization `Pending`.
+
+Removing `spec.itsm`, or deleting the Organization, deletes the HelmRelease;
+the operator waits until Flux has uninstalled the release, then deletes its
+client Secret, its pull Secret and the namespace, the last only when the
+operator created it. The Keycloak client goes with the other owned clients.
+RBAC cannot limit namespace deletion by label, so the operator chart ships the
+ValidatingAdmissionPolicy `aep-operator-namespace-deletion`, which lets the
+operator delete only namespaces labelled `aep.aenix.io/itsm-bridge=true`.
+
+A bridge installed by hand as release `itsm` in `itsm-<org>` is taken over in
+place: the HelmRelease has the same release name and storage namespace, and
+helm-controller upgrades a release it did not install instead of installing a
+second one. The resources keep their names (`itsm-itsm`), the hand-made
+client `aep-itsm-<org>` is adopted with its secret, and the hand-made
+namespace stays. After the takeover `AEP_CLIENT_SECRET` may be removed from the
+credentials Secret. Verify the takeover on a stand first, as for any Helm
+release Flux adopts.
 
 ## Component access
 
@@ -476,6 +582,14 @@ the API server refuses the binding (`bind` missing).
 | `--keycloak-idp-alias` | Empty: no federation mapping. Alias of the realm's OIDC (`oidc`, `keycloak-oidc`) or SAML identity provider whose external groups `spec.access` lists; requires `--keycloak-enabled` |
 | `--keycloak-idp-groups-claim` | `groups`; the provider's claim (OIDC) or attribute (SAML) carrying external group names |
 | `--keycloak-manage-clients` | `true`; with `--keycloak-enabled`, manage the per-organization Keycloak clients and their credential Secrets (chart `keycloak.manageClients`), see [Keycloak clients](#keycloak-clients) |
+| `--itsm-namespace-template` | `itsm-{org}`; bridge namespace of an Organization with `spec.itsm`; must contain `{org}` (chart `itsm.namespaceTemplate`), see [ITSM bridge](#itsm-bridge) |
+| `--itsm-chart-name` | `aep-itsm-bridge` (chart `itsm.chart.name`) |
+| `--itsm-chart-source` | `kind/namespace/name` of the Flux chart source (chart `itsm.chart.sourceRef`, default `HelmRepository/aep-gitops/aep`) |
+| `--itsm-chart-version` | Release builds: the build version without `v`; the chart passes `itsm.chart.version` or its own version; empty follows the newest chart |
+| `--itsm-aep-url` | Change service URL the bridges call (chart `itsm.aepUrl`); required for `spec.itsm` |
+| `--itsm-aep-token-url` | Token endpoint of the bridge clients (chart `itsm.aepTokenUrl`); empty uses the Keycloak realm's |
+| `--itsm-confirmation-url` | Approval UI base URL (chart `itsm.confirmationUrl`); required for `spec.itsm` |
+| `--itsm-aep-audience` | Empty; the change service's `oidc.audience`, added to `aep-itsm-<org>` tokens (chart `itsm.aepAudience`) |
 
 Local execution still needs routes to the internal tier API Service addresses;
 `super-admin.svc` does not work from an ordinary laptop without network access.

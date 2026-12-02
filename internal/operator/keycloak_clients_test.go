@@ -25,10 +25,12 @@ type fakeKeycloak struct {
 	scopes        []kcClientScope
 	generated     int
 	next          int
+	groups        []kcGroup
+	members       map[string][]string // group IDs by user ID
 }
 
 func newFakeKeycloak() *fakeKeycloak {
-	return &fakeKeycloak{clients: map[string]*kcClient{}, secrets: map[string]string{}, defaultScopes: map[string][]string{}}
+	return &fakeKeycloak{clients: map[string]*kcClient{}, secrets: map[string]string{}, defaultScopes: map[string][]string{}, members: map[string][]string{}}
 }
 
 func (f *fakeKeycloak) add(c kcClient, secret string) {
@@ -98,8 +100,45 @@ func (f *fakeKeycloak) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var m kcProtocolMapper
 		_ = json.NewDecoder(r.Body).Decode(&m)
 		c := f.clients[parts[1]]
+		f.next++
+		m.ID = fmt.Sprintf("mapper-%d", f.next)
 		c.ProtocolMappers = append(c.ProtocolMappers, m)
 		w.WriteHeader(201)
+	case parts[0] == "clients" && parts[2] == "protocol-mappers" && len(parts) == 5 && r.Method == "PUT":
+		var m kcProtocolMapper
+		_ = json.NewDecoder(r.Body).Decode(&m)
+		c := f.clients[parts[1]]
+		for i := range c.ProtocolMappers {
+			if c.ProtocolMappers[i].ID == parts[4] {
+				c.ProtocolMappers[i] = m
+			}
+		}
+		w.WriteHeader(204)
+	case parts[0] == "clients" && parts[2] == "service-account-user" && r.Method == "GET":
+		reply(M{"id": "sa-" + parts[1]})
+	case parts[0] == "groups" && r.Method == "GET":
+		out := []kcGroup{}
+		for _, g := range f.groups {
+			if g.Name == r.URL.Query().Get("search") {
+				out = append(out, g)
+			}
+		}
+		reply(out)
+	case parts[0] == "groups" && r.Method == "POST":
+		var g kcGroup
+		_ = json.NewDecoder(r.Body).Decode(&g)
+		g.ID = "group-" + g.Name
+		f.groups = append(f.groups, g)
+		w.WriteHeader(201)
+	case parts[0] == "users" && len(parts) == 3 && r.Method == "GET":
+		out := []kcGroup{}
+		for _, id := range f.members[parts[1]] {
+			out = append(out, kcGroup{ID: id})
+		}
+		reply(out)
+	case parts[0] == "users" && len(parts) == 4 && r.Method == "PUT":
+		f.members[parts[1]] = append(f.members[parts[1]], parts[3])
+		w.WriteHeader(204)
 	case parts[0] == "client-scopes" && r.Method == "GET":
 		reply(f.scopes)
 	case parts[0] == "client-scopes" && r.Method == "POST":

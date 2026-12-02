@@ -168,26 +168,3 @@ spec:
   dependsOn:
     - name: aep-organizations
   serviceAccountName: aep-fleet-gitops
----
-# One ITSM bridge release per organization.
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  name: aep-itsm
-  namespace: aep-gitops
-spec:
-  interval: 10m
-  retryInterval: 1m
-  timeout: 15m
-  sourceRef:
-    kind: GitRepository
-    name: aep-platform
-  path: ./itsm
-  prune: true
-  wait: true
-  dependsOn:
-    - name: aep-organizations
-  postBuild:
-    substituteFrom:
-      - kind: ConfigMap
-        name: aep-platform-settings

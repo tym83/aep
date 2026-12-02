@@ -2,9 +2,16 @@ image:
   repository: ghcr.io/tym83/aep-itsm-bridge
   digest: ""
   pullPolicy: IfNotPresent
-# Existing Secret with ITSM_INBOUND_HMAC_SECRET and ITSM_INBOUND_HMAC_KEY_ID, AEP_CLIENT_SECRET and vendor credentials:
+# Existing Secret with ITSM_INBOUND_HMAC_SECRET and ITSM_INBOUND_HMAC_KEY_ID, vendor credentials and,
+# unless aepClientSecret is set, AEP_CLIENT_SECRET:
 # ITSM_CLIENT_SECRET for ServiceNow; ITSM_TOKEN for Jira.
 credentialsSecret: ""
+# Optional Secret with the Keycloak client secret of aep-itsm-<org>, such as
+# the operator's aep-itsm-<org>-client. When name is set, AEP_CLIENT_SECRET
+# comes from it instead of credentialsSecret.
+aepClientSecret:
+  name: ""
+  key: client-secret
 config:
   organization: ""
   changeNamespace: ""

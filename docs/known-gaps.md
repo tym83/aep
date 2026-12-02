@@ -22,17 +22,16 @@
   mode trusts only the platform realm. LDAP user federation and social providers
   have no group mapper; their membership stays manual. See
   [organization user access](operator.md#organization-user-access).
-- **Two per-organization settings still live in chart values.** The operator
+- **One per-organization setting still lives in chart values.** The operator
   grants the change service and the MCP their organization access from
-  Organization objects (see [component access](operator.md#component-access)),
-  but the `aep-mcp` NetworkPolicy admits SRE agents only from the `aep-<org>`
-  namespaces in its `organizations` list, and the ITSM bridge is one Helm
-  release per organization whose Roles in `tenant-<org>` and
-  `tenant-<org>-<tier>` come from that release's values. The
-  [platform repository](gitops.md) keeps both in Git next to the
-  Organization, and Flux drift detection restores the bridge Roles after an
-  organization is recreated; with releases installed by hand, the ITSM bridge
-  release must be upgraded to restore them.
+  Organization objects (see [component access](operator.md#component-access))
+  and runs each organization's ITSM bridge from `spec.itsm` (see
+  [ITSM bridge](operator.md#itsm-bridge)), but the `aep-mcp` NetworkPolicy
+  admits SRE agents only from the `aep-<org>` namespaces in its
+  `organizations` list. The [platform repository](gitops.md) keeps that list
+  in Git next to the Organization. The ITSM vendor credentials and inbound
+  HMAC keys are still provided per organization as a Secret in the bridge
+  namespace.
 - **Git-driven operation leaves a few steps outside Git.** The platform
   repository needs its Git credentials and SOPS key created by hand, the fleet
   chart PVC is staged and each external cluster is joined with `aep-fleet join`
@@ -70,12 +69,11 @@
   supported as the user directory. Merges older than the lookback (72 hours by
   default) are ignored. See [production](gitops.md#production).
 - **Keycloak clients outside the organization set stay manual.** The operator
-  manages `aep-<org>-argocd`, `aep-change-<org>` and `aep-<org>-publisher`
-  (see [Keycloak clients](operator.md#keycloak-clients)) only in Keycloak;
-  another IdP needs them by hand. The portal, CLI, GitLab, change GitOps
-  source (`aep-change-gitops`), ITSM
-  (`aep-itsm-<org>`) and SRE agent (`aep-<org>-sre-agent`) clients are still
-  provisioned by an administrator. A `publisherClientIDTemplate` that renders a
+  manages `aep-<org>-argocd`, `aep-change-<org>`, `aep-<org>-publisher` and
+  `aep-itsm-<org>` (see [Keycloak clients](operator.md#keycloak-clients)) only
+  in Keycloak; another IdP needs them by hand. The portal, CLI, GitLab, change
+  GitOps source (`aep-change-gitops`) and SRE agent (`aep-<org>-sre-agent`)
+  clients are still provisioned by an administrator. A `publisherClientIDTemplate` that renders a
   shared publisher ID needs that client by hand as well, and the publisher
   credential is written only to `aep-system/workload-publisher` of the nonprod
   cluster, so a renamed `storeSecrets.publisher` or a workflow plane outside the

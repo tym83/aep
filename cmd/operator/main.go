@@ -99,6 +99,21 @@ func parseFlags(fs *flag.FlagSet, args []string) (*operator.Reconciler, *setting
 	fs.StringVar(&o.ChangeGitOpsWebhookURL, "change-gitops-webhook-url", "", "HTTPS base URL of the GitOps source webhook, e.g. https://change.example.org/v1/vcs-events; empty registers no hooks")
 	fs.StringVar(&o.MCPRelease, "mcp-release", "cozystack-mcp", "aep-mcp Helm release whose ServiceAccount reads tier namespaces; empty grants none")
 	fs.StringVar(&o.MCPNamespace, "mcp-service-account-namespace", "aep-system", "Namespace of the aep-mcp release and its ServiceAccount")
+	fs.StringVar(&o.ITSMNamespaceTemplate, "itsm-namespace-template", operator.DefaultITSMNamespaceTemplate, "Namespace of an organization's ITSM bridge; {org} is the organization name")
+	fs.StringVar(&o.ITSMChartName, "itsm-chart-name", operator.DefaultITSMChart, "ITSM bridge chart name in the chart source")
+	fs.StringVar(&o.ITSMChartVersion, "itsm-chart-version", releaseChartVersion(version.Version), "ITSM bridge chart version; empty follows the newest chart of the source")
+	fs.Func("itsm-chart-source", "Flux source of the ITSM bridge chart as kind/namespace/name, e.g. HelmRepository/aep-gitops/aep", func(v string) error {
+		parts := strings.Split(v, "/")
+		if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
+			return fmt.Errorf("itsm-chart-source must be kind/namespace/name")
+		}
+		o.ITSMChartSourceKind, o.ITSMChartSourceNamespace, o.ITSMChartSourceName = parts[0], parts[1], parts[2]
+		return nil
+	})
+	fs.StringVar(&o.ITSMAEPURL, "itsm-aep-url", "", "Change service URL the ITSM bridges call")
+	fs.StringVar(&o.ITSMAEPTokenURL, "itsm-aep-token-url", "", "Token endpoint of the ITSM bridge clients; default the Keycloak realm's")
+	fs.StringVar(&o.ITSMConfirmationURL, "itsm-confirmation-url", "", "Approval UI base URL the ITSM bridges link approvers to")
+	fs.StringVar(&o.ITSMAEPAudience, "itsm-aep-audience", "", "Audience added to the aep-itsm-<org> client tokens: the change service's oidc.audience; empty adds none")
 	fs.BoolVar(&o.RestoreVerification, "restore-verification", false, "Enable monthly same-namespace prod restore checks")
 	cli.logOpts.BindFlags(fs)
 	if e := fs.Parse(args); e != nil {
@@ -134,7 +149,20 @@ func parseFlags(fs *flag.FlagSet, args []string) (*operator.Reconciler, *setting
 	if o.MCPRelease != "" && o.MCPNamespace == "" {
 		return nil, nil, fmt.Errorf("mcp-release requires mcp-service-account-namespace")
 	}
+	if !strings.Contains(o.ITSMNamespaceTemplate, "{org}") {
+		return nil, nil, fmt.Errorf("itsm-namespace-template must contain {org}")
+	}
 	return r, cli, nil
+}
+
+// releaseChartVersion is the chart version a release build publishes its
+// charts with (internal/release): the build version without its v. Other
+// builds have no matching chart, so they follow the newest one.
+func releaseChartVersion(build string) string {
+	if strings.HasPrefix(build, "v") {
+		return strings.TrimPrefix(build, "v")
+	}
+	return ""
 }
 
 func start(r *operator.Reconciler, cli *settings) error {

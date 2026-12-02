@@ -1,6 +1,7 @@
 package v1alpha1
 
 import (
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 )
@@ -65,6 +66,41 @@ type GitOpsSpec struct {
 	// Suspend stops applying new revisions without removing anything.
 	Suspend bool `json:"suspend,omitempty"`
 }
+
+// ITSMSpec declares the organization's ITSM bridge (docs/itsm.md). The
+// operator installs the aep-itsm-bridge chart for it, manages its Keycloak
+// client aep-itsm-<org> and derives every value that names the organization,
+// the change service or the identity provider.
+type ITSMSpec struct {
+	// Adapter is the ITSM product the bridge talks to.
+	// +kubebuilder:validation:Enum=servicenow;jira;webhook
+	Adapter string `json:"adapter"`
+	// VendorURL is the base HTTPS URL of the ITSM instance.
+	// +kubebuilder:validation:MaxLength=2048
+	// +kubebuilder:validation:Pattern=`^https?://`
+	VendorURL string `json:"vendorUrl,omitempty"`
+	// CredentialsSecret names a Secret in the bridge namespace with the vendor
+	// credentials (ITSM_CLIENT_SECRET or ITSM_TOKEN) and the inbound HMAC keys
+	// (ITSM_INBOUND_HMAC_SECRET, ITSM_INBOUND_HMAC_KEY_ID). The platform
+	// repository provides it; the operator never writes it.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
+	CredentialsSecret string `json:"credentialsSecret"`
+	// Config holds adapter-specific keys of the chart's config block, such as
+	// assignmentGroup, jiraProject or mirrorSince. The operator rejects the
+	// keys it derives (organization, changeNamespace, aepUrl, aepTokenUrl,
+	// aepClientId, confirmationUrl, adapter, vendorUrl) with ITSMBridgeReady
+	// reason InvalidSpec: CEL cannot read the keys of free-form values.
+	Config map[string]apiextensionsv1.JSON `json:"config,omitempty"`
+	// Tiers whose tenant namespaces the bridge reads for CMDB inventory;
+	// default every tier of the organization.
+	// +kubebuilder:validation:MaxItems=2
+	// +kubebuilder:validation:items:Enum=nonprod;prod
+	// +listType=set
+	Tiers []string `json:"tiers,omitempty"`
+}
+
 type TierSpec struct {
 	ArgoCD   *ArgoCDSpec  `json:"argocd,omitempty"`
 	Cluster  ClusterSpec  `json:"cluster"`
@@ -100,8 +136,10 @@ type PolicySpec struct {
 const AdoptControlPlaneAnnotation = "aep.aenix.io/adopt-control-plane"
 
 type OrganizationSpec struct {
-	VCS          *VCSSpec            `json:"vcs,omitempty"`
-	GitOps       *GitOpsSpec         `json:"gitops,omitempty"`
+	VCS    *VCSSpec    `json:"vcs,omitempty"`
+	GitOps *GitOpsSpec `json:"gitops,omitempty"`
+	// ITSM, when set, makes the operator run the organization's ITSM bridge.
+	ITSM         *ITSMSpec           `json:"itsm,omitempty"`
 	Policy       PolicySpec          `json:"policy,omitempty"`
 	DisplayName  string              `json:"displayName"`
 	Profile      string              `json:"profile"`

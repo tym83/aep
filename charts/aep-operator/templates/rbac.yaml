@@ -33,6 +33,11 @@ rules:
   - apiGroups: [""]
     resources: [namespaces]
     verbs: [get, create, patch]
+  # ITSM bridge namespaces the operator created: the ValidatingAdmissionPolicy
+  # aep-operator-namespace-deletion limits deletion to namespaces it marked.
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [delete]
   - apiGroups: [backups.cozystack.io]
     resources: [backupclasses, restorejobs]
     verbs: [get, list, create, update, patch, delete]

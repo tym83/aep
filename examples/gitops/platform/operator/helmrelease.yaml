@@ -31,6 +31,10 @@ spec:
       url: https://id.example.org
       realm: aep
       credentialsSecret: aep-system/keycloak-admin
+    # ITSM bridges of Organizations with spec.itsm.
+    itsm:
+      aepUrl: https://change.example.org
+      confirmationUrl: https://portal.example.org/changes
     fleet:
       enabled: true
       gatewayURL: wss://cluster-gateway.example.org

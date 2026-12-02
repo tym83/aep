@@ -44,3 +44,13 @@ spec:
     repository: openchoreo
     branch: main
     path: ./
+  # The ITSM bridge (docs/operator.md#itsm-bridge): the operator runs it in
+  # itsm-acme with the Keycloak client aep-itsm-acme. The credentials Secret
+  # comes from ../secrets.
+  itsm:
+    adapter: servicenow
+    vendorUrl: https://acme.service-now.com
+    credentialsSecret: itsm-acme
+    config:
+      tokenUrl: https://acme.service-now.com/oauth_token.do
+      mirrorSince: "2026-12-01T00:00:00Z"

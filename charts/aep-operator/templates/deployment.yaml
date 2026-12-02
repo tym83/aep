@@ -78,6 +78,26 @@ spec:
             {{- end }}
             - {{ printf "--mcp-release=%s" $ca.mcpRelease | quote }}
             - {{ printf "--mcp-service-account-namespace=%s" $ca.mcpNamespace | quote }}
+            {{- /* Values reused from releases older than itsm have no such map. */}}
+            {{- $itsm := .Values.itsm | default dict }}
+            {{- $itsmChart := $itsm.chart | default dict }}
+            {{- $itsmSource := $itsmChart.sourceRef | default (dict "kind" "HelmRepository" "name" "aep" "namespace" "aep-gitops") }}
+            - {{ printf "--itsm-namespace-template=%s" ($itsm.namespaceTemplate | default "itsm-{org}") | quote }}
+            - {{ printf "--itsm-chart-name=%s" ($itsmChart.name | default "aep-itsm-bridge") | quote }}
+            - {{ printf "--itsm-chart-version=%s" ($itsmChart.version | default .Chart.Version) | quote }}
+            - {{ printf "--itsm-chart-source=%s/%s/%s" $itsmSource.kind $itsmSource.namespace $itsmSource.name | quote }}
+            {{- with $itsm.aepUrl }}
+            - {{ printf "--itsm-aep-url=%s" . | quote }}
+            {{- end }}
+            {{- with $itsm.aepTokenUrl }}
+            - {{ printf "--itsm-aep-token-url=%s" . | quote }}
+            {{- end }}
+            {{- with $itsm.confirmationUrl }}
+            - {{ printf "--itsm-confirmation-url=%s" . | quote }}
+            {{- end }}
+            {{- with $itsm.aepAudience }}
+            - {{ printf "--itsm-aep-audience=%s" . | quote }}
+            {{- end }}
             - {{ printf "--keycloak-enabled=%t" .Values.keycloak.enabled | quote }}
             {{- /* The issuer also configures tenant Argo CD sign-in, without group management. */}}
             {{- with .Values.keycloak.url }}

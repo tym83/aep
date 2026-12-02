@@ -58,10 +58,19 @@ spec:
             {{- end }}
           envFrom:
             - secretRef: {name: {{ $secret }}}
-          {{- if .Values.caBundleConfigMap }}
+          {{- $aepSecret := .Values.aepClientSecret | default dict }}
+          {{- if or .Values.caBundleConfigMap $aepSecret.name }}
           env:
+            {{- if .Values.caBundleConfigMap }}
             - name: SSL_CERT_FILE
               value: /ca/ca.crt
+            {{- end }}
+            {{- with $aepSecret.name }}
+            # Takes precedence over AEP_CLIENT_SECRET from credentialsSecret.
+            - name: AEP_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef: {name: {{ . | quote }}, key: {{ $aepSecret.key | default "client-secret" | quote }}}
+            {{- end }}
           {{- end }}
           ports: [{name: http, containerPort: 8080}]
           readinessProbe:

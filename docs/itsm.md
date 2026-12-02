@@ -37,10 +37,14 @@ webhook or a bot token.
 
 Run one active process per organization and adapter. The chart fixes one
 replica and uses `Recreate`; do not start a second process on the same state.
-Use a dedicated namespace per organization. With the
-[platform repository](gitops.md), each organization's bridge is a HelmRelease
-in `itsm/` and its credentials Secret lives in `secrets/`, so adding an
-organization's bridge is a merge request. A configuration example:
+Use a dedicated namespace per organization. The operator runs the bridge for
+every Organization with `spec.itsm`: it creates the namespace `itsm-<org>`, the
+Keycloak client `aep-itsm-<org>` and a Flux HelmRelease of this chart, and
+derives every value that names the organization, the change service or the
+identity provider (see [ITSM bridge](operator.md#itsm-bridge)). With the
+[platform repository](gitops.md), the Organization carries `spec.itsm` and
+the credentials Secret lives in `secrets/`, so adding an organization's
+bridge is a merge request. The resulting configuration looks like this:
 
 ```json
 {
@@ -88,10 +92,14 @@ Supply credentials through the existing Secret referenced by
 | `ITSM_OUTBOUND_HMAC_SECRET` / `ITSM_OUTBOUND_HMAC_KEY_ID` | Separate 32-byte key and ID for the generic outbound webhook; must differ from inbound. |
 | `ITSM_CLIENT_SECRET` | ServiceNow OAuth client secret. |
 | `ITSM_TOKEN` | Jira scoped OAuth token, or API token when `jiraEmail` enables Basic email:token authentication. |
-| `AEP_CLIENT_SECRET` | Keycloak organization service-account secret; only used to read/comment, never decide. |
+| `AEP_CLIENT_SECRET` | Keycloak organization service-account secret; only used to read/comment, never decide. With the chart value `aepClientSecret` (which the operator sets to its Secret `aep-itsm-<org>-client`) it comes from that Secret instead. |
 
 The AEP client needs an organization membership group for the existing notes
-API, for example `aep-acme-developer`. Tokens must use the change API audience.
+API. The operator puts the service account of `aep-itsm-<org>` into
+`aep-<org>-itsm`, which allows reading and commenting but is no organization
+role; a client made by hand may use `aep-acme-developer` instead. Tokens must
+use the change API audience when the change service sets one (operator value
+`itsm.aepAudience`).
 ServiceNow and AEP client-credentials tokens are cached and refreshed by the
 OAuth transport. Rotate environment-backed credentials by restarting the pod.
 Outbound redirects are rejected. HTTPS is required unless `--allow-http` is

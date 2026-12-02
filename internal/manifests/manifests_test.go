@@ -91,8 +91,8 @@ func TestOperatorChart(t *testing.T) {
 		t.Fatalf("%v: %s", e, b)
 	}
 	docs := decode(t, b)
-	if len(docs) != 8 {
-		t.Fatalf("expected four CRDs, SA, RBAC and Deployment, got %d", len(docs))
+	if len(docs) != 10 {
+		t.Fatalf("expected four CRDs, SA, RBAC, Deployment and the namespace deletion policy and binding, got %d", len(docs))
 	}
 	for _, want := range []string{"controlplanes/status", "controlplanes/finalizers", "ingresses", "controlplanes.aep.aenix.io"} {
 		if !strings.Contains(string(b), want) {
