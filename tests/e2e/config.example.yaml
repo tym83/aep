@@ -85,3 +85,35 @@ organizations:
     # postgresAddress: 192.0.2.2:5432
     # apiAddress: 192.0.2.3:6443
     # leakMarkers: [existing-private-project, existing-private-service]
+# Optional organization repository journeys (TestGitOps); omit to skip them.
+# The organization must be one of the two above; the token files hold GitLab
+# personal or impersonation tokens of its developer and approver, whose
+# usernames must equal the identities above. The approver must be allowed to
+# push to and merge into the branch. managementKubeconfig is required.
+# gitops:
+#   organization: organization-a
+#   gitlabURL: https://gitlab.example.invalid
+#   repository: aep/organization-a/delivery   # GitLab project path
+#   branch: main                               # default main
+#   path: ./                                   # spec.gitops.path, default root
+#   developerTokenFile: /private/path/gitlab-developer.token
+#   approverTokenFile: /private/path/gitlab-approver.token
+#   webhookURL: https://change.example.invalid/v1/vcs-events/organization-a
+#   # An existing component with at least two releases; the merge request
+#   # journeys move its production release between them.
+#   project: gitopsdemo
+#   component: beacon
+#   # The environment before production and the repository file binding the
+#   # component there; the journey points it at the release it promotes.
+#   stageEnvironment: stage
+#   stageBindingFile: stage.yaml
+#   productionFile: production/beacon.yaml     # default production/<component>.yaml
+# Optional OpenBao journey (TestSecrets) of an organization on a managed
+# ControlPlane; omit to skip it. passwordsFile is a JSON object of username to
+# password, used only to fill the identity provider's login form.
+# secrets:
+#   organization: organization-c
+#   url: https://secrets.example.invalid
+#   passwordsFile: /private/path/passwords.json
+#   users: {developer: c-developer, auditor: c-auditor, platform: c-platform}
+#   redirectURI: http://localhost:8250/oidc/callback   # default

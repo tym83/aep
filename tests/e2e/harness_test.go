@@ -56,6 +56,9 @@ type config struct {
 	}
 	Network        struct{ Image, ControlAddress string }
 	TimeoutSeconds int
+	// Optional journeys; each runs only when its section is present.
+	GitOps  *gitopsConfig
+	Secrets *secretsConfig
 }
 type action struct {
 	Endpoint, Path, Method, Fixture string
@@ -313,6 +316,12 @@ func loadConfig(path string) (config, error) {
 	if err := validateSecretSpec(r.SecretSpec); err != nil {
 		return c, err
 	}
+	if err := validateGitOps(c); err != nil {
+		return c, err
+	}
+	if err := validateSecrets(c.Secrets); err != nil {
+		return c, err
+	}
 	if c.TimeoutSeconds == 0 {
 		c.TimeoutSeconds = 900
 	}
@@ -329,12 +338,7 @@ func TestAcceptance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := make([]byte, 6)
-	if _, err = rand.Read(b); err != nil {
-		t.Fatal(err)
-	}
-	s := &suite{t: t, c: c, run: hex.EncodeToString(b), tokens: map[string]string{}, fixtures: make([]fixture, 2), pods: map[string]string{}}
-	t.Logf("run id: %s", s.run)
+	s := newSuite(t, c)
 	s.prepareCleanup()
 	t.Cleanup(s.sweep)
 	for i := range c.Organizations {
@@ -343,6 +347,17 @@ func TestAcceptance(t *testing.T) {
 	t.Run("matrix", func(t *testing.T) { child := *s; child.t = t; child.matrix() })
 	t.Run("journeys", func(t *testing.T) { child := *s; child.t = t; child.journeys() })
 	t.Run("network-and-kubectl", func(t *testing.T) { child := *s; child.t = t; child.isolation() })
+}
+
+// newSuite starts a run with a fresh run id; callers prepare cleanup.
+func newSuite(t *testing.T, c config) *suite {
+	b := make([]byte, 6)
+	if _, err := rand.Read(b); err != nil {
+		t.Fatal(err)
+	}
+	s := &suite{t: t, c: c, run: hex.EncodeToString(b), tokens: map[string]string{}, fixtures: make([]fixture, 2), pods: map[string]string{}}
+	t.Logf("run id: %s", s.run)
+	return s
 }
 func sortedActions(m matrix) []string {
 	keys := make([]string, 0, len(m.Actions))
