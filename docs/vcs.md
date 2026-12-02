@@ -124,6 +124,38 @@ namespace of the organization's control plane cluster, with `ca.crt` from
 there like the build credential. See
 [organization repository](gitops.md#organization-repository).
 
+## Production merge requests
+
+The change service's [GitOps source](gitops.md#production) reads merge
+requests of the organization repository. With `componentAccess.change.gitops`
+the operator writes, in `tenant-<org>`:
+
+- `aep-gitops-vcs`, the read credential with `token` and `ca.crt` from
+  `caBundleSecretRef`. The source lists merged merge requests, their changed
+  files, approvals or reviews and file contents, so the read credential must
+  also read merge requests: a GitLab token needs `read_api` (not only
+  `read_repository`). For a GitHub App the operator requests an installation
+  token with `contents: read` and `pull_requests: read`; the App must have
+  both permissions. With `identityMapping: email` the source also reads user
+  profiles, which any token may.
+- `aep-gitops-webhook`, a random secret the operator generates once and keeps.
+
+With `componentAccess.change.gitopsWebhookURL` the operator registers
+`<url>/<org>` on the organization repository with the administrative
+credential: on GitLab a hook for merge request events only, on GitHub a hook
+for `pull_request` events only, both with TLS verification. It follows the
+same comparison, secret establishment and 15-minute interval as the build
+hooks. The source accepts a delivery only with the organization's secret: the
+`X-Gitlab-Token` header must equal it, and `X-Hub-Signature-256` must be the
+HMAC-SHA256 of the body. A forged or unsigned delivery gets 401 and triggers
+nothing; a valid one only names the merge request, which the source then reads
+from the API. Without a webhook URL the five-minute scan is the only trigger.
+
+A token for commit statuses is optional and never written by the operator:
+put it in `aep-gitops-feedback` (key `token`) in `tenant-<org>`. Removing
+`spec.gitops` or the flag deletes the two operator Secrets; the remote hook is
+retained like the build hooks.
+
 ## In-platform builds
 
 `charts/aep-builds` runs builds in the organization's own workflow plane

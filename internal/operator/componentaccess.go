@@ -54,7 +54,11 @@ func ComponentAccess(opt Options, org string, tiers []string) (roles, bindings m
 	roles, bindings = map[string][]*unstructured.Unstructured{}, map[string][]*unstructured.Unstructured{}
 	if opt.ChangeRelease != "" {
 		ns := TenantNamespace(org, "")
-		for _, component := range []string{"api", "controller"} {
+		components := []string{"api", "controller"}
+		if opt.ChangeGitOps {
+			components = append(components, "gitops")
+		}
+		for _, component := range components {
 			bindings[ns] = append(bindings[ns], componentBinding(ns, "ClusterRole", ChangeClusterRole(opt.ChangeNamespace, opt.ChangeRelease, component), opt.ChangeNamespace, opt.ChangeRelease+"-"+component))
 		}
 		// The organization's OpenChoreo credential: a per-organization name,

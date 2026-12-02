@@ -114,6 +114,38 @@ spec:
                 items:
                   type: string
                 type: array
+              source:
+                description: |-
+                  Source records where the change originated when it was not requested
+                  through the HTTP API. A VCS source is a merged merge request (GitLab)
+                  or pull request (GitHub) of the organization repository; admission
+                  lets only the change service's GitOps source write it.
+                properties:
+                  commit:
+                    description: Commit is the merge commit SHA on the protected branch.
+                    pattern: ^([0-9a-f]{40}|[0-9a-f]{64})$
+                    type: string
+                  kind:
+                    enum:
+                    - VCS
+                    type: string
+                  provider:
+                    enum:
+                    - gitlab
+                    - github
+                    type: string
+                  url:
+                    description: URL is the web URL of the merge request or pull request.
+                    maxLength: 2048
+                    minLength: 1
+                    pattern: ^https://
+                    type: string
+                required:
+                - commit
+                - kind
+                - provider
+                - url
+                type: object
               target:
                 description: |-
                   ChangeTarget is a typed reference to what the change acts on. For binding
@@ -199,10 +231,14 @@ spec:
                         security-oncall or standard.
                       type: string
                     source:
+                      description: |-
+                        Source of the decision. vcs is an approval of the merge request a
+                        VCS-sourced change came from, recorded by the GitOps source.
                       enum:
                       - portal
                       - itsm
                       - system
+                      - vcs
                       type: string
                     time:
                       format: date-time

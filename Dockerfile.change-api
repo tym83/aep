@@ -5,7 +5,11 @@ RUN go mod download
 COPY . .
 ARG AEP_VERSION=dev
 RUN CGO_ENABLED=0 go build -ldflags "-X github.com/tym83/aep/internal/version.Version=${AEP_VERSION}" -trimpath -o /change-api ./cmd/change-api
+# The change service's GitOps source ships in the same image and runs with
+# its own ServiceAccount (command /change-gitops).
+RUN CGO_ENABLED=0 go build -ldflags "-X github.com/tym83/aep/internal/version.Version=${AEP_VERSION}" -trimpath -o /change-gitops ./cmd/change-gitops
 FROM gcr.io/distroless/static:nonroot
 COPY --from=build /change-api /change-api
+COPY --from=build /change-gitops /change-gitops
 USER 65532:65532
 ENTRYPOINT ["/change-api"]

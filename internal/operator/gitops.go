@@ -35,6 +35,40 @@ const (
 	gitOpsDefaultInterval = "5m"
 )
 
+// GitOpsIgnore excludes production/ from the Flux artifact: production
+// state goes through change requests (see internal/changegitops), so Flux
+// must never apply it, even when the repository has no kustomization.yaml
+// and Flux generates one from every manifest. spec.ignore replaces Flux's
+// default exclusions, so they are restated.
+const GitOpsIgnore = `# Flux defaults
+/**/.git/
+/**/.gitignore
+/**/.gitmodules
+/**/.gitattributes
+/**/*.jpg
+/**/*.jpeg
+/**/*.gif
+/**/*.png
+/**/*.wmv
+/**/*.flv
+/**/*.tar.gz
+/**/*.zip
+/**/.github/
+/**/.circleci/
+/**/.travis.yml
+/**/.gitlab-ci.yml
+/**/appveyor.yml
+/**/.drone.yml
+/**/cloudbuild.yaml
+/**/codeship-services.yml
+/**/codeship-steps.yml
+/**/.goreleaser.yml
+/**/.sops.yaml
+/**/.flux.yaml
+# Production goes through change requests
+/production/
+`
+
 // GitOpsResources are the OpenChoreo resources the organization repository
 // may manage: what a developer creates through the OpenChoreo API, and the
 // release bindings, which admission limits to non-production environments.
@@ -205,6 +239,9 @@ func (s *session) gitops(ctx context.Context) error {
 	g := s.o.Spec.GitOps
 	if g == nil {
 		s.gitopsMessage = "Organization repository not configured"
+		if err = s.changeGitOps(ctx); err != nil {
+			return err
+		}
 		return s.cleanupGitOps(ctx, t)
 	}
 	if err = s.controlPlane(ctx); err != nil {
@@ -260,6 +297,7 @@ func (s *session) gitops(ctx context.Context) error {
 		"url":       gitOpsRepositoryURL(v, g),
 		"ref":       M{"branch": orDefault(g.Branch, gitOpsDefaultBranch)},
 		"secretRef": M{"name": name},
+		"ignore":    GitOpsIgnore,
 	})
 	if err = s.r.Management.apply(ctx, s.o, "gitrepositories", source); err != nil {
 		return err
@@ -268,6 +306,10 @@ func (s *session) gitops(ctx context.Context) error {
 		return err
 	}
 	if err = s.r.Management.apply(ctx, s.o, "kustomizations", gitOpsKustomization(t, s.o)); err != nil {
+		return err
+	}
+	// Production entries reach the change service through merge requests.
+	if err = s.changeGitOps(ctx); err != nil {
 		return err
 	}
 	return s.gitopsStatus(ctx, t)

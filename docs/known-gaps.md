@@ -41,19 +41,36 @@
   the cluster: its separation of duties is the repository's branch protection
   and CODEOWNERS, which AEP cannot verify. See
   [what stays manual](gitops.md#what-stays-manual).
-- **The organization repository serves non-production only.** Flux applies
+- **The organization repository applies non-production only.** Flux applies
   `spec.gitops` as an identity confined to developer kinds and non-production
-  bindings; production still goes through change requests, and a Git path to
-  them (step 5 of the GitOps plan) does not exist yet. Removing a Project,
+  bindings; production entries in `production/` become change requests
+  through merge requests instead (see the next item). Removing a Project,
   Component or Resource from the repository fails the Kustomization, because
   cascading deletion is reserved for an operator-reviewed decommission. The
   Kustomization uses the control plane's `super-admin.svc` kubeconfig and
   impersonates the identity, like the remote HelmReleases. See
   [organization repository](gitops.md#organization-repository).
+- **Production merge requests have limits.** The GitOps source of the change
+  service trusts the merge request review only as far as the VCS reports it:
+  GitLab approvals count when they were given after the merged head was
+  pushed (GitLab reports no commit per approval, and versions before
+  `approved_at` count nothing), GitHub reviews count on the merged head
+  commit. Branch protection that requires approvals is still the
+  repository's business; without enough eligible approvals the change waits
+  in Pending. Git is not reconciled against production: a change made later
+  through the portal stays until the next merge request changes that entry,
+  and removing an entry does nothing (use `state: Absent`). A new production
+  resource binding is created by a promote, so its parameters apply with the
+  next merge request that changes the entry. The Keycloak client of the
+  source (`aep-change-gitops`) and the optional commit status token
+  (`aep-gitops-feedback`) are provisioned by hand, and only Keycloak is
+  supported as the user directory. Merges older than the lookback (72 hours by
+  default) are ignored. See [production](gitops.md#production).
 - **Keycloak clients outside the organization set stay manual.** The operator
   manages `aep-<org>-argocd`, `aep-change-<org>` and `aep-<org>-publisher`
   (see [Keycloak clients](operator.md#keycloak-clients)) only in Keycloak;
-  another IdP needs them by hand. The portal, CLI, GitLab, ITSM
+  another IdP needs them by hand. The portal, CLI, GitLab, change GitOps
+  source (`aep-change-gitops`), ITSM
   (`aep-itsm-<org>`) and SRE agent (`aep-<org>-sre-agent`) clients are still
   provisioned by an administrator. A `publisherClientIDTemplate` that renders a
   shared publisher ID needs that client by hand as well, and the publisher

@@ -57,7 +57,7 @@ func EvaluateFleetApprovals(s api.ChangeRequestSpec, approvals []api.ChangeAppro
 	}
 	platforms, securities := map[string]bool{}, map[string]bool{}
 	for _, a := range approvals {
-		if a.User == s.Requester || IsServiceAccount(a.User) || a.Source == "system" {
+		if a.User == s.Requester || IsServiceAccount(a.User) || a.Source == "system" || (a.Source == ApprovalSourceVCS && !IsVCSSourced(s)) {
 			continue
 		}
 		p, q := HasGroup(a.Groups, GroupPlatformTeam), HasGroup(a.Groups, GroupSecurity)

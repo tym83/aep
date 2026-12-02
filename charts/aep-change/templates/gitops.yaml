@@ -1,0 +1,88 @@
+{{- if .Values.gitops.enabled }}
+{{- $g := .Values.gitops }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-gitops
+spec:
+  # One replica: webhook processing and the periodic scan are idempotent,
+  # but one writer keeps the commit statuses in order.
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name | quote }}
+      app.kubernetes.io/component: change-gitops
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
+        app.kubernetes.io/component: change-gitops
+    spec:
+      serviceAccountName: {{ .Release.Name }}-gitops
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: {type: RuntimeDefault}
+      {{- with (.Values.global | default dict).imagePullSecrets }}
+      imagePullSecrets: {{ toJson . }}
+      {{- end }}
+      containers:
+        - name: change-gitops
+          # The GitOps source ships in the change API image.
+          image: {{ include "aep.mirror" (dict "root" $ "ref" (include "aep.ownImage" (dict "root" $ "image" (dict "repository" .Values.api.repository "tag" .Values.image.tag "digest" .Values.api.digest)))) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/change-gitops]
+          args:
+            - {{ printf "--org-namespace-template=%s" .Values.orgNamespaceTemplate | quote }}
+            - --listen=:8090
+            - {{ printf "--identity-mapping=%s" $g.identityMapping | quote }}
+            - {{ printf "--resync=%s" $g.resync | quote }}
+            - {{ printf "--lookback=%s" ($g.lookback | default .Values.controller.approvalTTL) | quote }}
+            - {{ printf "--keycloak-url=%s" (required "gitops.keycloak.url is required" $g.keycloak.url) | quote }}
+            - {{ printf "--keycloak-realm=%s" (required "gitops.keycloak.realm is required" $g.keycloak.realm) | quote }}
+            - {{ printf "--keycloak-client-id=%s" $g.keycloak.clientId | quote }}
+            - --keycloak-client-secret-file=/etc/aep/keycloak/client-secret
+          {{- if .Values.caBundleConfigMap }}
+          env:
+            - name: SSL_CERT_FILE
+              value: /etc/aep/ca/ca.crt
+          {{- end }}
+          ports:
+            - {name: http, containerPort: 8090}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: keycloak, mountPath: /etc/aep/keycloak, readOnly: true}
+            {{- if .Values.caBundleConfigMap }}
+            - {name: ca, mountPath: /etc/aep/ca, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: keycloak
+          secret:
+            secretName: {{ required "gitops.keycloak.clientSecret is required" $g.keycloak.clientSecret | quote }}
+            items: [{key: client-secret, path: client-secret}]
+        {{- if .Values.caBundleConfigMap }}
+        - name: ca
+          configMap:
+            name: {{ .Values.caBundleConfigMap | quote }}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-gitops
+spec:
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    app.kubernetes.io/component: change-gitops
+  ports:
+    - {name: http, port: 8090, targetPort: http}
+{{- end }}

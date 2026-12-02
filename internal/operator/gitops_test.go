@@ -312,6 +312,9 @@ func TestGitOpsDelivery(t *testing.T) {
 	if got, _, _ := unstructured.NestedString(source.Object, "spec", "ref", "branch"); got != "develop" {
 		t.Error(got)
 	}
+	if got, _, _ := unstructured.NestedString(source.Object, "spec", "ignore"); !strings.Contains(got, "\n/production/\n") || !strings.Contains(got, "/**/.git/") {
+		t.Errorf("GitRepository ignore %q does not exclude production/", got)
+	}
 	k := get(mgmt, kustomizeAPI, "kustomizations", gitopsCPNamespace, name)
 	for _, check := range []struct {
 		path []string

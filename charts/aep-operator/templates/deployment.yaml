@@ -70,6 +70,12 @@ spec:
             - {{ printf "--change-release=%s" $ca.changeRelease | quote }}
             - {{ printf "--change-service-account-namespace=%s" $ca.changeNamespace | quote }}
             - {{ printf "--change-secret-name-template=%s" $ca.changeSecretNameTemplate | quote }}
+            {{- if $ca.changeGitOps }}
+            - --change-gitops=true
+            {{- with $ca.changeGitOpsWebhookURL }}
+            - {{ printf "--change-gitops-webhook-url=%s" . | quote }}
+            {{- end }}
+            {{- end }}
             - {{ printf "--mcp-release=%s" $ca.mcpRelease | quote }}
             - {{ printf "--mcp-service-account-namespace=%s" $ca.mcpNamespace | quote }}
             - {{ printf "--keycloak-enabled=%t" .Values.keycloak.enabled | quote }}

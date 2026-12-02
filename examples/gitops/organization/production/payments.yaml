@@ -1,0 +1,26 @@
+# Declared production state. Flux does not apply this directory: a merged
+# merge request that changes an entry becomes a ChangeRequest, the merge
+# request author is its requester and the approvals of the merge request on
+# its last commit become its approvals. See docs/gitops.md#production.
+# Schema: internal/changegitops/productionrelease.schema.json
+apiVersion: aep.aenix.io/v1alpha1
+kind: ProductionRelease
+metadata:
+  name: checkout
+spec:
+  target: {kind: Component, project: payments, name: checkout, environment: prod}
+  # The ComponentRelease to pin in prod; take it from the binding in stage.
+  releaseName: checkout-7f9c2d1
+---
+apiVersion: aep.aenix.io/v1alpha1
+kind: ProductionRelease
+metadata:
+  name: orders-db
+spec:
+  target: {kind: Resource, project: payments, name: orders-db, environment: prod}
+  releaseName: orders-db-5b8e0a4
+  # resourceTypeEnvironmentConfigs of the prod binding.
+  parameters:
+    resourcesPreset: t1.medium
+    size: 20Gi
+  retainPolicy: Retain

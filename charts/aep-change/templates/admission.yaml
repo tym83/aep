@@ -1,0 +1,55 @@
+{{- $prefix := printf "%s-%s" .Release.Namespace .Release.Name }}
+{{- $writer := printf "system:serviceaccount:%s:%s-gitops" .Release.Namespace .Release.Name }}
+# A ChangeRequest with a VCS source claims that a reviewed merge request
+# requested it and that its approvers approved it. Only the change service's
+# GitOps source may write that claim, and it may write nothing else. The
+# policy is rendered with or without the GitOps source: without it, nobody
+# can create such a change.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $prefix }}-vcs-source
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [aep.aenix.io]
+        apiVersions: [v1alpha1]
+        operations: [CREATE, UPDATE]
+        resources: [changerequests, changerequests/status]
+  variables:
+    - name: writer
+      expression: {{ printf "request.userInfo.username == '%s'" $writer | quote }}
+    - name: vcs
+      expression: "has(object.spec.source) && object.spec.source.kind == 'VCS'"
+    - name: approvals
+      expression: "has(object.status) && has(object.status.approvals) ? object.status.approvals.filter(a, a.source == 'vcs') : []"
+    - name: oldApprovals
+      expression: "oldObject != null && has(oldObject.status) && has(oldObject.status.approvals) ? oldObject.status.approvals.filter(a, a.source == 'vcs') : []"
+    - name: otherApprovals
+      expression: "has(object.status) && has(object.status.approvals) ? object.status.approvals.filter(a, a.source != 'vcs') : []"
+    - name: oldOtherApprovals
+      expression: "oldObject != null && has(oldObject.status) && has(oldObject.status.approvals) ? oldObject.status.approvals.filter(a, a.source != 'vcs') : []"
+    - name: phase
+      expression: "has(object.status) && has(object.status.phase) ? object.status.phase : ''"
+    - name: oldPhase
+      expression: "oldObject != null && has(oldObject.status) && has(oldObject.status.phase) ? oldObject.status.phase : ''"
+  validations:
+    - expression: "request.operation != 'CREATE' || !variables.vcs || variables.writer"
+      message: ChangeRequests with a VCS source are created only by the change service's GitOps source.
+    - expression: "variables.writer || variables.approvals == variables.oldApprovals"
+      message: Merge request approvals (source vcs) are recorded only by the change service's GitOps source.
+    - expression: "size(variables.approvals) == 0 || variables.vcs"
+      message: Merge request approvals (source vcs) belong only to ChangeRequests with a VCS source.
+    - expression: "!variables.writer || variables.vcs"
+      message: The GitOps source writes only ChangeRequests with a VCS source.
+    - expression: "!variables.writer || request.operation == 'CREATE' || (variables.otherApprovals == variables.oldOtherApprovals && variables.phase == variables.oldPhase)"
+      message: The GitOps source only adds merge request approvals; decisions and phases belong to the change API and controller.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $prefix }}-vcs-source
+spec:
+  policyName: {{ $prefix }}-vcs-source
+  validationActions: [Deny]

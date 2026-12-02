@@ -3,6 +3,8 @@ package change
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"regexp"
 	"slices"
 	"time"
 
@@ -164,6 +166,37 @@ func requirePolicyException(_ api.ChangeRequestSpec, d map[string]any, now time.
 	return nil
 }
 
+// SourceVCS is the kind of a ChangeRequest that a merged merge request or
+// pull request of the organization repository requested.
+const SourceVCS = "VCS"
+
+var commitSHA = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+
+func validateSource(s *api.ChangeSource) error {
+	if s == nil {
+		return nil
+	}
+	if s.Kind != SourceVCS {
+		return fmt.Errorf("source.kind must be %s", SourceVCS)
+	}
+	if s.Provider != "gitlab" && s.Provider != "github" {
+		return fmt.Errorf("source.provider must be gitlab or github")
+	}
+	u, e := url.Parse(s.URL)
+	if e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || len(s.URL) > 2048 {
+		return fmt.Errorf("source.url must be an HTTPS URL without credentials")
+	}
+	if !commitSHA.MatchString(s.Commit) {
+		return fmt.Errorf("source.commit must be a full commit SHA")
+	}
+	return nil
+}
+
+// IsVCSSourced reports whether a merged merge request requested the change.
+func IsVCSSourced(spec api.ChangeRequestSpec) bool {
+	return spec.Source != nil && spec.Source.Kind == SourceVCS
+}
+
 // ValidateSpec checks a ChangeRequest spec beyond what the CRD schema can
 // express: operation-specific target shape and payload. The HTTP API uses it
 // for early feedback and the controller re-checks every reconciled object.
@@ -185,6 +218,9 @@ func ValidateSpec(spec api.ChangeRequestSpec, now time.Time) error {
 	}
 	if spec.Justification == "" {
 		return fmt.Errorf("justification is required")
+	}
+	if e := validateSource(spec.Source); e != nil {
+		return e
 	}
 	if spec.Window != nil && !spec.Window.Start.Before(&spec.Window.End) {
 		return fmt.Errorf("window start must be before window end")

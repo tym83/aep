@@ -201,8 +201,9 @@ well: Projects, Components, Workloads, Resources and the release bindings of
 non-production environments. Flux applies the repository to the
 organization namespace on the OpenChoreo control plane, so a merge does what
 a developer otherwise does through the OpenChoreo API, Backstage or the CLI.
-Production is out of reach on purpose: it goes through change requests (step
-5 of the GitOps plan adds a Git path to them).
+Production is out of reach of Flux on purpose: it goes through change
+requests, and the [production](#production) directory of the same repository
+is how a merge request requests them.
 
 The Organization declares the repository next to its VCS settings:
 
@@ -229,8 +230,9 @@ operator reject `..` segments and Gitea. Flux reads it with
 
 A reference layout lives in
 [`examples/gitops/organization`](../examples/gitops/organization): a project,
-a component with its workload deployed to dev by `autoDeploy`, and a Postgres
-resource bound to dev. Files carry no namespace, because the Kustomization
+a component with its workload deployed to dev by `autoDeploy`, a Postgres
+resource bound to dev, and their declared production state in
+`production/`. Files carry no namespace, because the Kustomization
 sets it. `go test ./examples/...` runs every object through the operator's
 GitOps admission as the impersonated identity and, when the pinned OpenChoreo
 chart is in `release/.cache`, validates it against the OpenChoreo CRDs.
@@ -320,6 +322,195 @@ that block deletion.
   Kustomization with the change request message and creates nothing.
 - Removing `spec.gitops` leaves the applied objects in place.
 
+## Production
+
+Production bindings are written only by the change controller, after a
+ChangeRequest is approved. The organization repository declares the
+production state it wants in `production/`, and a merged merge request (GitLab)
+or pull request (GitHub) that changes it becomes a ChangeRequest: the author
+is the requester, and the merge request review is the approval. The change
+controller executes it exactly like a change from the portal, and portal and
+ITSM decisions keep working on it.
+
+### Declared state
+
+Every YAML file below `production/` holds one or more `ProductionRelease`
+documents, one per binding:
+
+```yaml
+apiVersion: aep.aenix.io/v1alpha1
+kind: ProductionRelease
+metadata:
+  name: checkout
+spec:
+  target: {kind: Component, project: payments, name: checkout, environment: prod}
+  releaseName: checkout-7f9c2d1
+---
+apiVersion: aep.aenix.io/v1alpha1
+kind: ProductionRelease
+metadata:
+  name: orders-db
+spec:
+  target: {kind: Resource, project: payments, name: orders-db, environment: prod}
+  releaseName: orders-db-5b8e0a4
+  parameters: {resourcesPreset: t1.medium, size: 20Gi}
+  retainPolicy: Retain
+```
+
+| Field | Meaning |
+|---|---|
+| `target` | The binding, as in a ChangeRequest: `kind` Component, Resource or Project, `project` (not for Project), `name`, `environment`, which must be an environment of the Organization with a tier other than `nonprod`. |
+| `releaseName` | The release to pin: ComponentRelease, ProjectRelease or ResourceRelease. Required unless `state` is Absent. |
+| `parameters`, `retainPolicy` | Resource only: `resourceTypeEnvironmentConfigs` and the retain policy of the binding. |
+| `state` | `Present` (default) or `Absent`, which decommissions a Component or Resource binding; `deleteData: true` also deletes a resource's data and needs the normal model. |
+| `model` | `normal` (default), `standard` or `emergency`, with the approval rules of the change service. |
+| `window` | Optional `start` and `end` (RFC 3339) of the change window. |
+
+The JSON Schema is
+[`internal/changegitops/productionrelease.schema.json`](../internal/changegitops/productionrelease.schema.json);
+point your editor or CI at it. Unknown fields are rejected. `go test
+./examples/...` plans the example the way the change service does.
+
+Flux never applies this directory: the operator sets the GitRepository's
+`spec.ignore` to Flux's default exclusions plus `/production/`, so the
+directory is not in the artifact even when the repository has no
+`kustomization.yaml`. Keep `production/` at the repository root.
+
+### From merge request to change
+
+1. The VCS calls the change service's webhook when a merge request is
+   merged; a scan every five minutes catches missed calls. The service
+   reads everything else from the VCS API with the organization's read
+   credential, never from the payload.
+2. Only merge requests into the repository's branch (`spec.gitops.branch`)
+   merged within the lookback (72 hours by default) count. Of the files
+   under `production/` the merge request changed, the service compares each
+   entry at the merge base and at the reviewed head; an entry that differs
+   is planned. Its desired state is taken from the merge commit and must
+   equal the reviewed head, otherwise the entry is skipped. An invalid file
+   rejects the whole merge request.
+3. A changed Component or Project entry becomes a `promote`; a Resource entry
+   that did not exist becomes a `promote` that creates the binding (its
+   parameters apply with the next merge request that changes the entry), an
+   existing one a `resource-update` with its full declared state; `state:
+   Absent` becomes a `decommission`. Removing an entry from the file does
+   nothing.
+4. The ChangeRequest is named after the organization, merge commit and
+   binding, so a replayed webhook or the scan finds it again instead of
+   creating another. It carries `spec.source: {kind: VCS, provider, url,
+   commit}` with the merge request URL and merge commit, and the merge
+   request title and URL as justification.
+5. If any change was requested for the same binding after the merge, through
+   any path, the merge is not applied: an old merge never overrides newer
+   intent.
+
+### Requester and approvals
+
+The merge request author must map to exactly one identity provider user who
+may request changes of the organization (`aep-<org>-developer`, `-platform`
+or `-admin`), otherwise nothing is created. The author's groups are recorded
+as `requesterGroups`.
+
+Approvals count only when they cover the merged head: on GitHub the latest
+APPROVED, CHANGES_REQUESTED or DISMISSED review of each user decides and
+must be APPROVED on the head commit; on GitLab an approval counts when it
+was given after the merge request version with that head was pushed. Each
+approver is mapped like the author and then judged by the rules of the
+decision API: never the requester, never a service account, only a group
+eligible for the change (`aep-<org>-approver` for application changes,
+`aep-security-oncall` for emergency changes), one decision per user. Users
+who do not map or map ambiguously are ignored. Eligible approvals are
+recorded in `status.approvals` with `source: vcs` and the merge request URL as
+evidence, and the controller evaluates them like any other decision. Without
+enough of them the change stays Pending, and an approver completes it in the
+portal or through ITSM; nothing is escalated.
+
+Users are mapped by `gitops.identityMapping` of the `aep-change` chart:
+
+- `username` (default): the VCS username equals the Keycloak username. Use it
+  when GitLab or GitHub Enterprise signs users in through the same Keycloak.
+- `email`: the account's public email equals the verified email of exactly
+  one Keycloak user. GitLab and GitHub accept a public email only from the
+  account's verified addresses; an account without one is not mapped.
+
+The lookup uses the confidential Keycloak client `aep-change-gitops`, whose
+service account needs the `realm-management` roles `view-users` and
+`query-groups`. Groups come from the user's direct group memberships, the
+same groups the token's groups claim carries.
+
+### Trust
+
+A VCS source is a claim that a reviewed merge request requested the change,
+so only the source's own identity may make it. The `aep-change` chart renders
+the ValidatingAdmissionPolicy `<namespace>-<release>-vcs-source`, with or
+without the source, which denies:
+
+- creating a ChangeRequest with a VCS source by any identity except
+  `system:serviceaccount:<namespace>:<release>-gitops`;
+- adding, changing or removing an approval with `source: vcs` by any other
+  identity, including the change API, the controller and administrators;
+- an approval with `source: vcs` on a ChangeRequest without a VCS source;
+- the source creating other ChangeRequests, recording other decisions or
+  changing the phase.
+
+The controller also ignores a `vcs` approval on a change without a VCS
+source. The spec stays immutable and the change service's validation is
+unchanged, so a VCS change is checked exactly like a portal change.
+
+Protect the branch, require approvals, and keep the author's own approval
+from counting in the repository as well: the change service enforces its own
+rules, but the review is only as good as the repository's settings.
+
+### Feedback
+
+With a token in the Secret `aep-gitops-feedback` (key `token`) in
+`tenant-<org>`, the source posts commit statuses on the merge commit: one per
+binding (`aep/production/<kind>/<project>/<name>/<environment>`) naming the
+ChangeRequest and whether the merge request approved it, the final phase once
+the change is Applied, Failed, Rejected, Expired or Superseded, and one
+status `aep/production` when the merge request yields no change and why. The
+token needs commit status write access (GitLab `api` scope with the Developer
+role; GitHub `repo:status` or the App permission `statuses: write`). Without
+the Secret nothing is written to the VCS, and the ChangeRequest and the
+source's log are the only record.
+
+### Drift
+
+Git is not reconciled against production. If a binding changes later through
+the portal or ITSM, the file stays as it was, and the next merge request that
+changes the entry is planned against the live binding: the controller
+snapshots it before approval and fails the change as Stale if it changes
+before the apply. An entry that no merge request touches keeps whatever
+production runs.
+
+### Setup
+
+1. Create the Keycloak client `aep-change-gitops` (confidential, service
+   accounts only, roles above) and store its secret in the release
+   namespace of `aep-change` under the key `client-secret`.
+2. Install `aep-change` with `gitops.enabled=true`, `gitops.keycloak.url`,
+   `gitops.keycloak.realm` and `gitops.keycloak.clientSecret`; with
+   `ingress.enabled` the webhook route is `https://<host>/v1/vcs-events/<org>`.
+3. Set the operator values `componentAccess.change.gitops=true` and
+   `componentAccess.change.gitopsWebhookURL=https://<host>/v1/vcs-events`.
+   The operator binds the source's rights in `tenant-<org>`, writes the read
+   credential `aep-gitops-vcs` and the webhook secret `aep-gitops-webhook`
+   there, and registers the merge request hook (see
+   [vcs.md](vcs.md#production-merge-requests)).
+4. Optionally create `aep-gitops-feedback` for commit statuses.
+
+### Checks on a stand
+
+- A merge request that changes `production/` and is approved by a member of
+  `aep-<org>-approver` creates an Approved ChangeRequest with `spec.source`,
+  and the controller applies it.
+- The same merge request approved only by its author or by a developer
+  creates a Pending change, which a portal decision completes.
+- Replaying the webhook delivery from the VCS creates nothing new; a delivery
+  with a wrong secret returns 401.
+- `kubectl create` of a ChangeRequest with `spec.source.kind: VCS` as an
+  administrator is denied by `<namespace>-<release>-vcs-source`.
+
 ## Bootstrap on a Cozystack management cluster
 
 Cozystack already runs Flux. The platform repository needs its
@@ -393,5 +584,5 @@ does not apply to them. Rolling back is reverting the merge.
 - The OCM hub installation ([fleet.md](fleet.md#hub-installation-profile-not-deployed-by-aep))
   and, with ESO, the store and its `ClusterSecretStore`.
 - Deleting Organizations and ControlPlanes, which needs a maintenance window.
-- Production deployments of an organization repository, which go through
-  change requests.
+- The Keycloak client of the change service's GitOps source and its optional
+  commit status token (see [production](#production)).
