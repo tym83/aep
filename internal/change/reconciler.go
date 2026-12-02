@@ -22,10 +22,11 @@ type APIFactory interface {
 
 // Reconciler drives the ChangeRequest state machine.
 type Reconciler struct {
-	Client  client.Client
-	API     APIFactory
-	Granter Granter
-	Policy  policy.Config
+	Client     client.Client
+	AIWorkload func(context.Context, string) (client.Client, error)
+	API        APIFactory
+	Granter    Granter
+	Policy     policy.Config
 	// ApprovalTTL bounds approvals of changes without a window (default 72h).
 	ApprovalTTL time.Duration
 	MaxAttempts int
@@ -150,7 +151,7 @@ func (r *Reconciler) approved(ctx context.Context, cr *api.ChangeRequest, now ti
 	if Expired(cr, now, r.ttl()) {
 		return r.expire(ctx, cr)
 	}
-	if !Implemented(cr.Spec.Operation) {
+	if !Implemented(cr.Spec.Operation) || (cr.Spec.Operation == api.OperationCredentialRotate && cr.Spec.Target.Kind != "AI") {
 		r.setCondition(cr, "Applied", metav1.ConditionFalse, "NotImplemented",
 			"the change is validated, approved and stored; execution of "+string(cr.Spec.Operation)+" is not implemented yet")
 		if e := r.save(ctx, cr); e != nil {
@@ -216,7 +217,7 @@ func (r *Reconciler) applying(ctx context.Context, cr *api.ChangeRequest, now ti
 			return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 		}
 	}
-	if cr.Spec.Operation == api.OperationClusterAttach || cr.Spec.Operation == api.OperationClusterDetach {
+	if cr.Spec.Target.Kind == "AI" || cr.Spec.Operation == api.OperationClusterAttach || cr.Spec.Operation == api.OperationClusterDetach {
 		locked, e := r.acquireLease(ctx, cr)
 		if e != nil {
 			return r.retry(ctx, cr, "LeaseUnavailable", e, now)

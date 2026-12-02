@@ -221,7 +221,7 @@ func TestBreakglassRecordOnly(t *testing.T) {
 
 func TestNotImplementedOperations(t *testing.T) {
 	for _, op := range []api.ChangeOperation{
-		api.OperationResourceRestore, api.OperationCredentialRotate, api.OperationPolicyException,
+		api.OperationResourceRestore, api.OperationPolicyException,
 		api.OperationOrganizationChange, api.OperationMachineApprove, api.OperationMachineDecommission,
 	} {
 		if Implemented(op) {

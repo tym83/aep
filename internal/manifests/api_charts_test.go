@@ -56,10 +56,16 @@ func TestChangeChartRBAC(t *testing.T) {
 			} else if doc["kind"] == "ClusterRole" && role.Name == "management-test-ai-controller" {
 				aiRoles++
 				expected := map[string][]string{"apikeys": {"get", "create", "patch"}, "models": {"get"}, "modelapprovals": {"get", "create", "patch"}, "inferenceendpoints": {"get", "patch"}, "evaluations": {"get"}}
-				if len(role.Rules) != len(expected) {
+				if len(role.Rules) != len(expected)+1 {
 					t.Fatal("unexpected AI role rules")
 				}
 				for _, rule := range role.Rules {
+					if slices.Equal(rule.Resources, []string{"secrets"}) {
+						if !slices.Equal(rule.APIGroups, []string{""}) || !slices.Equal(rule.ResourceNames, []string{"kubernetes-apps-admin-kubeconfig"}) || !slices.Equal(rule.Verbs, []string{"get"}) {
+							t.Fatal("rotation resolver credential is not name bound")
+						}
+						continue
+					}
 					if len(rule.Resources) != 1 || !slices.Equal(rule.APIGroups, []string{"ai.aenix.io"}) || !slices.Equal(rule.Verbs, expected[rule.Resources[0]]) {
 						t.Fatalf("unexpected AI privilege: %+v", rule)
 					}
@@ -88,6 +94,9 @@ func TestChangeChartRBAC(t *testing.T) {
 					}
 				}
 				if slices.Contains(rule.Resources, "secrets") {
+					if role.Name == "management-test-ai-controller" {
+						continue
+					}
 					want := "credentials-" + role.Namespace[len("org-"):]
 					if !slices.Equal(rule.ResourceNames, []string{want}) || !slices.Equal(rule.Verbs, []string{"get"}) {
 						t.Fatal("credentials must be restricted to an exact Secret and get only")

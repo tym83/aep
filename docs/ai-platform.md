@@ -228,3 +228,12 @@ model allowlist and token budget, and snapshots organization AI policy. It
 creates a GitOps APIKey with workload secretTarget/key `api_key` and waits for
 current Active status. It never reads or returns material. Model/provider trust
 restrictions still depend on the gateway policy integration noted above.
+
+AI `credential-rotate` targets a retained APIKey by UID. The change controller
+resolves the tier workload cluster, requests only Secret metadata, verifies the
+APIKey ownership annotation and clears only the generated key field once per
+change. cozyai revokes the previous key before generating its replacement. The
+change waits for a new active key ID at the current generation; retries preserve
+replacement material even if status updates lag. No key material is stored in
+snapshots or returned by the change service. Resource credential rotation remains
+unsupported. Tier RBAC grants access only to the named workload kubeconfig.

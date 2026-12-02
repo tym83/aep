@@ -58,7 +58,7 @@ var opRules = map[api.ChangeOperation]opRule{
 	api.OperationResourceUpdate:      {kinds: []string{"Resource"}, project: true, environment: true, desired: true, validateExtra: requireResourceUpdate},
 	api.OperationDecommission:        {kinds: []string{"Component", "Resource"}, environment: true, validateExtra: validateDecommission},
 	api.OperationResourceRestore:     {kinds: []string{"Resource"}, project: true, environment: true, desired: true},
-	api.OperationCredentialRotate:    {kinds: []string{"Resource"}, project: true, environment: true},
+	api.OperationCredentialRotate:    {kinds: []string{"Resource", "AI"}, environment: true, validateExtra: requireCredentialRotate},
 	api.OperationBreakglass:          {kinds: []string{"Organization"}, self: true, validateExtra: validateBreakglass},
 	api.OperationOrganizationChange:  {kinds: []string{"Organization"}, self: true, desired: true, validateExtra: requireOrgChange},
 	api.OperationPolicyException:     {kinds: []string{"Organization"}, self: true, desired: true, validateExtra: requirePolicyException},

@@ -19,3 +19,8 @@ rules:
   - apiGroups: [ai.aenix.io]
     resources: [evaluations]
     verbs: [get]
+  # Only the resolver credential of this tier; no tenant-wide Secret reads.
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [kubernetes-apps-admin-kubeconfig]
+    verbs: [get]
