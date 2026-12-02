@@ -92,7 +92,12 @@ export type ChangeInput = {
   justification: string;
 };
 export const aepApiRef = createApiRef<AepApi>({ id: 'plugin.aep.api' });
-export type AIResource = 'models' | 'endpoints' | 'keys' | 'systems' | 'evaluations';
+export type AIResource =
+  | 'models'
+  | 'endpoints'
+  | 'keys'
+  | 'systems'
+  | 'evaluations';
 export type AIItem = {
   metadata: { name: string };
   status?: { phase?: string; state?: string; prefix?: string };
@@ -121,7 +126,9 @@ export class AepApi {
   }
   ai(org: string, resource: AIResource, tier: string) {
     return this.request<{ items: AIItem[] }>(
-      `/v1/organizations/${encodeURIComponent(org)}/ai/${resource}?tier=${encodeURIComponent(tier)}`,
+      `/v1/organizations/${encodeURIComponent(
+        org,
+      )}/ai/${resource}?tier=${encodeURIComponent(tier)}`,
     );
   }
   services(org: string) {

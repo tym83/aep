@@ -11,8 +11,11 @@ export function createRouter(options: {
   router.use(express.json({ limit: '64kb' }));
   // Only explicitly supported routes can reach upstream services. Never accept a URL from callers.
   router.use(async (req, res) => {
-    const ai = req.method === 'GET' &&
-      /^\/v1\/organizations\/[a-z0-9-]+\/ai\/(models|endpoints|keys|systems|evaluations)$/.test(req.path);
+    const ai =
+      req.method === 'GET' &&
+      /^\/v1\/organizations\/[a-z0-9-]+\/ai\/(models|endpoints|keys|systems|evaluations)$/.test(
+        req.path,
+      );
     const read =
       req.method === 'GET' &&
       (/^\/v1\/me$/.test(req.path) ||
@@ -64,11 +67,17 @@ export function createRouter(options: {
     res.setHeader('Cache-Control', 'no-store');
     try {
       const upstream = await request(
-        `${(ai ? options.aiApiUrl! : read ? options.readApiUrl : options.changeApiUrl).replace(
-          /\/$/,
-          '',
-        )}${req.path}${
-          ai ? `?tier=${aiTier}` : req.path.endsWith('/costs') ? costQuery(req.query) : ''
+        `${(ai
+          ? options.aiApiUrl!
+          : read
+          ? options.readApiUrl
+          : options.changeApiUrl
+        ).replace(/\/$/, '')}${req.path}${
+          ai
+            ? `?tier=${aiTier}`
+            : req.path.endsWith('/costs')
+            ? costQuery(req.query)
+            : ''
         }`,
         {
           method: req.method,
@@ -83,17 +92,27 @@ export function createRouter(options: {
         if (!Array.isArray(body.items)) throw new Error('Invalid AI response');
         // Project only presentation fields. Never pass key material or free-form
         // specs from an upstream response to the browser.
-        res.status(upstream.status).json({ items: body.items.map((item: any) => ({
-          metadata: { name: String(item.metadata?.name ?? item.name ?? '') },
-          status: {
-            phase: typeof item.status?.phase === 'string' ? item.status.phase : undefined,
-            state: typeof item.status?.state === 'string' ? item.status.state : undefined,
-          },
-        })) });
+        res.status(upstream.status).json({
+          items: body.items.map((item: any) => ({
+            metadata: { name: String(item.metadata?.name ?? item.name ?? '') },
+            status: {
+              phase:
+                typeof item.status?.phase === 'string'
+                  ? item.status.phase
+                  : undefined,
+              state:
+                typeof item.status?.state === 'string'
+                  ? item.status.state
+                  : undefined,
+            },
+          })),
+        });
         return;
       }
       if (ai) {
-        res.status(upstream.status).json({ error: `AI request failed (${upstream.status})` });
+        res
+          .status(upstream.status)
+          .json({ error: `AI request failed (${upstream.status})` });
         return;
       }
       const etag = upstream.headers.get('etag');
