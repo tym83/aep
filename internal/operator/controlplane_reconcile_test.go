@@ -49,6 +49,7 @@ func fakeCluster(objects ...runtime.Object) (*Cluster, *dynamicfake.FakeDynamicC
 	listKinds := map[schema.GroupVersionResource]string{}
 	for _, r := range []struct{ av, resource, kind string }{
 		{helmAPI, "helmreleases", "HelmReleaseList"},
+		{"networking.k8s.io/v1", "networkpolicies", "NetworkPolicyList"},
 		{"source.toolkit.fluxcd.io/v1", "ocirepositories", "OCIRepositoryList"},
 		{"networking.k8s.io/v1", "ingresses", "IngressList"},
 		{"cilium.io/v2", "ciliumclusterwidenetworkpolicies", "CiliumClusterwideNetworkPolicyList"},

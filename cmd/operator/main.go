@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	api "github.com/tym83/aep/api/v1alpha1"
@@ -101,7 +102,23 @@ func parseFlags(fs *flag.FlagSet, args []string) (*operator.Reconciler, *setting
 	fs.StringVar(&o.ChangeGitOpsWebhookURL, "change-gitops-webhook-url", "", "HTTPS base URL of the GitOps source webhook, e.g. https://change.example.org/v1/vcs-events; empty registers no hooks")
 	fs.StringVar(&o.MCPRelease, "mcp-release", "cozystack-mcp", "aep-mcp Helm release whose ServiceAccount reads tier namespaces; empty grants none")
 	fs.StringVar(&o.MCPNamespace, "mcp-service-account-namespace", "aep-system", "Namespace of the aep-mcp release and its ServiceAccount")
+	fs.StringVar(&o.SREAgentMCPURL, "sre-agent-mcp-url", "", "SRE agent mcp-url")
+	fs.StringVar(&o.SREAgentTokenURL, "sre-agent-token-url", "", "SRE agent token-url")
+	fs.StringVar(&o.SREAgentIssuer, "sre-agent-jwt-issuer", "", "SRE agent jwt-issuer")
+	fs.StringVar(&o.SREAgentAudience, "sre-agent-jwt-audience", "", "SRE agent jwt-audience")
+	fs.StringVar(&o.SREAgentJWKSURL, "sre-agent-jwt-jwks-url", "", "SRE agent jwt-jwks-url")
+	fs.Func("mcp-agent-labels", "JSON pod labels admitted to MCP", func(v string) error { return json.Unmarshal([]byte(v), &o.MCPAgentLabels) })
 	fs.StringVar(&o.ITSMNamespaceTemplate, "itsm-namespace-template", operator.DefaultITSMNamespaceTemplate, "Namespace of an organization's ITSM bridge; {org} is the organization name")
+	fs.StringVar(&o.SREAgentChartName, "sre-agent-chart-name", operator.DefaultSREAgentChart, "SRE agent chart name in the chart source")
+	fs.StringVar(&o.SREAgentChartVersion, "sre-agent-chart-version", releaseChartVersion(version.Version), "SRE agent chart version; empty follows the newest chart of the source")
+	fs.Func("sre-agent-chart-source", "Flux source of the SRE agent chart as kind/namespace/name, e.g. HelmRepository/aep-gitops/aep", func(v string) error {
+		parts := strings.Split(v, "/")
+		if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
+			return fmt.Errorf("sre-agent-chart-source must be kind/namespace/name")
+		}
+		o.SREAgentChartSourceKind, o.SREAgentChartSourceNamespace, o.SREAgentChartSourceName = parts[0], parts[1], parts[2]
+		return nil
+	})
 	fs.StringVar(&o.ITSMChartName, "itsm-chart-name", operator.DefaultITSMChart, "ITSM bridge chart name in the chart source")
 	fs.StringVar(&o.ITSMChartVersion, "itsm-chart-version", releaseChartVersion(version.Version), "ITSM bridge chart version; empty follows the newest chart of the source")
 	fs.Func("itsm-chart-source", "Flux source of the ITSM bridge chart as kind/namespace/name, e.g. HelmRepository/aep-gitops/aep", func(v string) error {

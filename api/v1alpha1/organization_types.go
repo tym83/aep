@@ -135,10 +135,22 @@ type PolicySpec struct {
 // the reference.
 const AdoptControlPlaneAnnotation = "aep.aenix.io/adopt-control-plane"
 
+// SREAgentSpec configures the organization agent. SecretName is supplied externally.
+type SREAgentSpec struct {
+	LLM           SREAgentLLM `json:"llm"`
+	SecretName    string      `json:"secretName"`
+	ReportBackend string      `json:"reportBackend,omitempty"`
+}
+type SREAgentLLM struct {
+	BaseURL   string `json:"baseUrl"`
+	ModelName string `json:"modelName"`
+}
+
 type OrganizationSpec struct {
-	AI     *AISpec     `json:"ai,omitempty"`
-	VCS    *VCSSpec    `json:"vcs,omitempty"`
-	GitOps *GitOpsSpec `json:"gitops,omitempty"`
+	AI       *AISpec       `json:"ai,omitempty"`
+	SREAgent *SREAgentSpec `json:"sreAgent,omitempty"`
+	VCS      *VCSSpec      `json:"vcs,omitempty"`
+	GitOps   *GitOpsSpec   `json:"gitops,omitempty"`
 	// ITSM, when set, makes the operator run the organization's ITSM bridge.
 	ITSM         *ITSMSpec           `json:"itsm,omitempty"`
 	Policy       PolicySpec          `json:"policy,omitempty"`

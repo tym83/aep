@@ -22,6 +22,10 @@ func (in *Organization) DeepCopyInto(out *Organization) {
 		g := *in.Spec.GitOps
 		out.Spec.GitOps = &g
 	}
+	if in.Spec.SREAgent != nil {
+		v := *in.Spec.SREAgent
+		out.Spec.SREAgent = &v
+	}
 	if in.Spec.ITSM != nil {
 		out.Spec.ITSM = in.Spec.ITSM.DeepCopy()
 	}

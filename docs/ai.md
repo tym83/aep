@@ -55,6 +55,8 @@ This renders the binary's explicit `--tls-termination-proxy` flag. Point the age
 `networkPolicy.ingressControllerNamespace` allows the ingress controller namespace
 only when ingress is enabled. Agent access requires `networkPolicy.agentLabels`
 (default `app.kubernetes.io/name=aep-sre-agent`) in the listed `aep-<org>` namespaces.
+For operator-managed `spec.sreAgent`, per-organization NetworkPolicies provide
+this access automatically; the static list is only needed for manual agents.
 No organizations and no ingress means deny all MCP ingress.
 
 `alertRouter.enabled` defaults to false. Enable it only where the local Kubernetes

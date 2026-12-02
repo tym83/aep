@@ -17,9 +17,13 @@ import (
 )
 
 type Options struct {
- AIGatewayURL string
- AIBootstrapNamespace string
-	ArgoCDHostTemplate, ArgoCDChartURL, VCSWebhookURL string
+	AIGatewayURL                                                                        string
+	AIBootstrapNamespace                                                                string
+	SREAgentChartName, SREAgentChartVersion                                             string
+	SREAgentChartSourceKind, SREAgentChartSourceName, SREAgentChartSourceNamespace      string
+	SREAgentMCPURL, SREAgentTokenURL, SREAgentIssuer, SREAgentAudience, SREAgentJWKSURL string
+	MCPAgentLabels                                                                      map[string]string
+	ArgoCDHostTemplate, ArgoCDChartURL, VCSWebhookURL                                   string
 	// ArgoCDACMEServer, when set, makes the operator issue the Argo CD host
 	// certificate through cert-manager in the tier cluster with this ACME server.
 	ArgoCDACMEServer                                                                      string
@@ -112,10 +116,11 @@ type session struct {
 	projectBindingsMessage string
 	// itsmMessage and itsmOKReason are the ITSMBridgeReady message and
 	// reason after a successful step.
-	itsmMessage, itsmOKReason string
+	itsmMessage, itsmOKReason         string
+	sreAgentMessage, sreAgentOKReason string
 }
 
-var conditionTypes = []string{"TenantsReady", ComponentAccessCondition, "ClustersReady", "NetworkPathsReady", "DataPlanesConnected", "PoliciesReady", "OpenChoreoNamespaceReady", "BridgesReady", AICondition, "AccessReady", KeycloakClientsCondition, "SecretStoreReady", "VCSReady", GitOpsCondition, ProjectBindingsCondition, "ArgoCDReady", ITSMCondition}
+var conditionTypes = []string{"TenantsReady", ComponentAccessCondition, "ClustersReady", "NetworkPathsReady", "DataPlanesConnected", "PoliciesReady", "OpenChoreoNamespaceReady", "BridgesReady", AICondition, "AccessReady", KeycloakClientsCondition, "SecretStoreReady", "VCSReady", GitOpsCondition, ProjectBindingsCondition, "ArgoCDReady", ITSMCondition, SREAgentCondition}
 
 func retryLimiter() workqueue.TypedRateLimiter[ctrl.Request] {
 	return workqueue.NewTypedItemExponentialFailureRateLimiter[ctrl.Request](5*time.Millisecond, 2*time.Minute)
@@ -218,6 +223,7 @@ func (s *session) steps() []reconcileStep {
 		{name: "ArgoCDReady", run: s.argocd},
 		// The bridge reads ChangeRequests in tenant-<org> and authenticates
 		// with the client written by the Keycloak step.
+		{name: SREAgentCondition, run: s.sreAgent, message: s.sreAgentStepMessage, okReason: s.sreAgentStepReason, reason: sreAgentReason},
 		{name: ITSMCondition, run: s.itsm, message: s.itsmStepMessage, okReason: s.itsmStepReason, reason: itsmReason},
 	}
 }
@@ -297,7 +303,7 @@ func organizationStepPolicy(o *api.Organization, steps []reconcileStep) []reconc
 			// Repository content is the developers'; a failing revision
 			// does not hold the Organization.
 			out[i].nonBlocking = true
-		case ITSMCondition:
+		case ITSMCondition, SREAgentCondition:
 			// Like the organization repository, the bridge is one
 			// integration: an install in progress or a failing release does
 			// not hold the Organization.

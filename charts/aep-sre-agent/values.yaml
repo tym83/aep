@@ -8,6 +8,10 @@ image:
 # Existing per-organization secret: RCA_LLM_API_KEY,
 # OAUTH_CLIENT_SECRET, SQL_BACKEND_URI. Never put credentials in values.
 secretName: ""
+# Optional operator-owned OAuth credential; empty preserves secretName behavior.
+oauthClientSecret:
+  name: ""
+  key: client-secret
 mcpUrl: https://cozystack-mcp.aep-system.svc:8443/mcp
 llm:
   baseUrl: ""

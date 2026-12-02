@@ -63,6 +63,8 @@ componentAccess:
   mcp:
     # aep-mcp release: ServiceAccount <release>, ClusterRole
     # <namespace>-<release>-tenant, bound in tenant-<org>-<tier>.
+    # Must match aep-mcp networkPolicy.agentLabels.
+    agentLabels: {app.kubernetes.io/name: aep-sre-agent}
     release: cozystack-mcp
     serviceAccountNamespace: aep-system
 
@@ -133,3 +135,17 @@ aiGatewayURL: ""
 
 # Namespace containing cozyai bootstrap defaults and tier enrollments.
 aiBootstrapNamespace: cozy-ai
+
+# Per-organization SRE agents; runtime credentials remain in spec.sreAgent.secretName.
+sreAgent:
+  chart:
+    name: aep-sre-agent
+    sourceRef: {kind: HelmRepository, name: aep, namespace: aep-gitops}
+    version: ""
+  mcpUrl: https://cozystack-mcp.aep-system.svc:8443/mcp
+  oauth:
+    tokenUrl: "" # Empty uses the Keycloak realm.
+  jwt:
+    issuer: ""
+    audience: ""
+    jwksUrl: ""

@@ -55,6 +55,9 @@ func (s *session) delete(ctx context.Context) error {
 	}
 	// Flux uninstalls the ITSM bridge while its Roles in the tenant
 	// namespaces still exist; its Keycloak client goes with the others.
+	if e := s.cleanupSREAgent(ctx); e != nil {
+		return e
+	}
 	if e := s.cleanupITSM(ctx); e != nil {
 		return e
 	}
