@@ -239,8 +239,11 @@ func TestAuditSIEM(t *testing.T) {
 	j.checkShapes(first)
 
 	// Stop the syslog receiver: the bulk destination must keep advancing
-	// without duplicates, and the syslog backlog must survive.
+	// without duplicates, and the syslog backlog must survive. The forwarder
+	// only notices the outage when it has records to send, so the audited
+	// actions come first.
 	j.scale("siem-syslog", 0)
+	second := j.probes(3)
 	j.until(time.Now().Add(auditArrival), "forwarder reports the stopped destination failing", func() bool {
 		st := j.status()
 		for _, d := range st.Destinations {
@@ -250,7 +253,6 @@ func TestAuditSIEM(t *testing.T) {
 		}
 		return false
 	})
-	second := j.probes(3)
 	j.until(time.Now().Add(auditArrival), "ECS documents keep arriving while syslog is down", func() bool { return j.allECS(second) })
 	j.noDuplicates()
 	if st := j.status(); st.Queue.Events == 0 {
