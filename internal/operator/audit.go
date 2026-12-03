@@ -20,13 +20,13 @@ import (
 const (
 	// AuditDestinationsCondition: the forwarder applies the current
 	// configuration and every destination has its Secrets.
-	AuditDestinationsCondition = "DestinationsReady"
+	AuditDestinationsCondition = "AuditDestinationsReady"
 	// AuditSourcesCondition: every selected source category has a source
 	// with a recent heartbeat.
-	AuditSourcesCondition = "SourcesReady"
+	AuditSourcesCondition = "AuditSourcesReady"
 	// AuditDeliveryCondition: every destination delivers without failures,
 	// lag or dropped events.
-	AuditDeliveryCondition = "DeliveryHealthy"
+	AuditDeliveryCondition = "AuditDeliveryHealthy"
 )
 
 const (
@@ -41,7 +41,7 @@ const (
 	// AuditLagLimit is the oldest undelivered event age that breaks the
 	// five-minute delivery target.
 	AuditLagLimit = 5 * time.Minute
-	// AuditDropWindow keeps DeliveryHealthy False after events were dropped.
+	// AuditDropWindow keeps AuditDeliveryHealthy False after events were dropped.
 	AuditDropWindow = time.Hour
 )
 

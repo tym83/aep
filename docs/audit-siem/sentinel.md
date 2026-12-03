@@ -72,8 +72,8 @@ spec:
 ```
 
 The certificate of the collector must be valid for the endpoint's host name.
-`DestinationsReady` and the portal Audit page show whether the destination
-connects; `DeliveryHealthy` shows whether events keep flowing.
+`AuditDestinationsReady` and the portal Audit page show whether the destination
+connects; `AuditDeliveryHealthy` shows whether events keep flowing.
 
 ## 5. Queries
 

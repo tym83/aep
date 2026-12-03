@@ -3,7 +3,7 @@ package v1alpha1
 // AuditSpec routes the organization's audit stream to its SIEM and archive
 // destinations (docs/audit.md). The shared audit forwarder delivers it; the
 // operator writes the forwarder configuration and reports the conditions
-// SourcesReady, DestinationsReady and DeliveryHealthy.
+// AuditSourcesReady, AuditDestinationsReady and AuditDeliveryHealthy.
 // +kubebuilder:validation:XValidation:rule="self.destinations.all(d, self.destinations.exists_one(e, e.name == d.name))",message="destination names must be unique"
 type AuditSpec struct {
 	// Suspend stops delivery to every destination. Events keep entering the

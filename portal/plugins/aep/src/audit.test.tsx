@@ -44,7 +44,7 @@ const base: AuditStatus = {
   ],
   conditions: [
     {
-      type: 'DeliveryHealthy',
+      type: 'AuditDeliveryHealthy',
       status: 'False',
       reason: 'DeliveryFailing',
       message: 'splunk: failing (auth)',

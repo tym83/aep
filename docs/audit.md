@@ -372,7 +372,7 @@ acknowledged for the destination that accepted it, not for all of them, so:
   `organizationAudit.queueBytes`, 16 MiB by default). When a destination stays down
   long enough to fill it, the oldest events are dropped from that queue only,
   counted as dropped for each destination that had not delivered them, and
-  reported by `DeliveryHealthy=False` with reason `BacklogOverflow`. Other
+  reported by `AuditDeliveryHealthy=False` with reason `BacklogOverflow`. Other
   organizations and the platform spool are unaffected. The platform S3 archive
   still holds every event.
 
@@ -397,8 +397,8 @@ the last error. Errors are reported only as a class (`config`, `auth`, `tls`,
 `network`, `timeout`, `throttled`, `rejected`, `server`, `unacknowledged`,
 `unknown`) with the HTTP status, never with a receiver message or credential.
 
-The operator turns this into the Organization conditions `DestinationsReady`,
-`SourcesReady` and `DeliveryHealthy` (see [operator.md](operator.md#audit-delivery)),
+The operator turns this into the Organization conditions `AuditDestinationsReady`,
+`AuditSourcesReady` and `AuditDeliveryHealthy` (see [operator.md](operator.md#audit-delivery)),
 the read API serves it at `GET /v1/organizations/{org}/audit/status`
 ([portal-api.md](portal-api.md)), and the portal shows it at `/aep/audit`.
 Missing or stale status is always unknown, never healthy.

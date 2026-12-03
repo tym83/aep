@@ -228,7 +228,7 @@ func TestAuditSIEM(t *testing.T) {
 		}
 		j.patchOrganization(map[string]any{"metadata": map[string]any{"annotations": map[string]any{"aep.aenix.io/e2e-audit-probe": nil}}, "spec": map[string]any{"audit": restore}})
 	})
-	j.waitCondition("DestinationsReady")
+	j.waitCondition("AuditDestinationsReady")
 
 	// Audited actions: each annotation change is a new Organization revision
 	// that the management watch seals as organization.changed.

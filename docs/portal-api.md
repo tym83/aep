@@ -192,15 +192,15 @@ destinations of `spec.audit` (see [audit.md](audit.md)). Responses are
     "delivered": 812, "dropped": 0, "consecutiveFailures": 0
   }],
   "conditions": [
-    {"type": "SourcesReady", "status": "True", "reason": "Reconciled", "message": "Receiving from management-watch", "observedGeneration": 4, "current": true}
+    {"type": "AuditSourcesReady", "status": "True", "reason": "Reconciled", "message": "Receiving from management-watch", "observedGeneration": 4, "current": true}
   ]
 }
 ```
 
 `state` is `notConfigured` without `spec.audit`; `unknown` when the forwarder
 status is missing, older than two minutes or written for an older generation
-(`stale` is then true); `healthy` only when SourcesReady, DestinationsReady and
-DeliveryHealthy are True for the current generation; `degraded` otherwise. A
+(`stale` is then true); `healthy` only when AuditSourcesReady, AuditDestinationsReady and
+AuditDeliveryHealthy are True for the current generation; `degraded` otherwise. A
 source never seen has no `lastSeen` and is never counted as healthy. Errors are
 reported only as a class (`config`, `auth`, `tls`, `network`, `timeout`,
 `throttled`, `rejected`, `server`, `unacknowledged`) with the HTTP status and

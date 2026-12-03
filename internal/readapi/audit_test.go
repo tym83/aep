@@ -60,7 +60,7 @@ func TestAuditStatus(t *testing.T) {
 	if _, v, _ := get("aep-acme-auditor"); v.State != AuditDegraded || v.Stale || len(v.Destinations) != 1 || v.Destinations[0].Delivered != 4 {
 		t.Fatalf("%+v", v)
 	}
-	for _, typ := range []string{"SourcesReady", "DestinationsReady", "DeliveryHealthy"} {
+	for _, typ := range []string{"AuditSourcesReady", "AuditDestinationsReady", "AuditDeliveryHealthy"} {
 		meta.SetStatusCondition(&o.Status.Conditions, metav1.Condition{Type: typ, Status: metav1.ConditionTrue, Reason: "Reconciled", ObservedGeneration: o.Generation})
 	}
 	if err := c.Update(ctx, o); err != nil {

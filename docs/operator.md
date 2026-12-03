@@ -536,9 +536,9 @@ Organization:
 
 | Condition | True when | Typical False reasons |
 |---|---|---|
-| `DestinationsReady` | The forwarder applies the current generation and built every destination | `InvalidSpec`, `SecretNotFound`, `SecretNotBound`, `SecretIncomplete`, `DestinationInvalid`, `ConfigurationRefused`, `StatusUnknown`, `StatusStale` |
-| `SourcesReady` | Every selected source category has a source with a heartbeat in the last 15 minutes | `SourceNotRegistered`, `SourceStale`, `StatusStale` |
-| `DeliveryHealthy` | No destination is failing, none has an event older than five minutes, none dropped events in the last hour | `DeliveryFailing`, `DeliveryLagging`, `BacklogOverflow`, `Suspended`, `StatusStale` |
+| `AuditDestinationsReady` | The forwarder applies the current generation and built every destination | `InvalidSpec`, `SecretNotFound`, `SecretNotBound`, `SecretIncomplete`, `DestinationInvalid`, `ConfigurationRefused`, `StatusUnknown`, `StatusStale` |
+| `AuditSourcesReady` | Every selected source category has a source with a heartbeat in the last 15 minutes | `SourceNotRegistered`, `SourceStale`, `StatusStale` |
+| `AuditDeliveryHealthy` | No destination is failing, none has an event older than five minutes, none dropped events in the last hour | `DeliveryFailing`, `DeliveryLagging`, `BacklogOverflow`, `Suspended`, `StatusStale` |
 
 Without `spec.audit` all three are True with reason `NotConfigured` and the
 configuration ConfigMap is removed. Status older than two minutes is unknown,
