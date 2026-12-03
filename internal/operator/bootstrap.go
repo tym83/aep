@@ -54,12 +54,16 @@ func roleScopes(org string) map[string][]any {
 			rule("cert-manager.io", []string{"certificaterequests/status"}, []string{"update"}),
 			M{"apiGroups": []any{""}, "resources": []any{"secrets"}, "resourceNames": []any{agentTrustSecret}, "verbs": []any{"delete"}}},
 		"kube-system": {rule("", []string{"secrets"}, []string{"list"})},
+		// CIS benchmark Jobs and their results (pod logs); the baseline
+		// bundle's admission guard limits what these Jobs may do.
+		ScanningNamespace: {rule("batch", []string{"jobs"}, []string{"get", "list", "create", "patch", "delete"}),
+			rule("", []string{"pods"}, []string{"list"}), rule("", []string{"pods/log"}, []string{"get"})},
 		// Deletion preflight: retained Kafka clusters block organization removal.
 		kinds.KafkaNamespace: {rule("kafka.strimzi.io", []string{"kafkas"}, []string{"list"})},
 		// The identity of ClusterSecretStore default.
 		ExternalSecretsNamespace: {rule("", []string{"serviceaccounts"}, []string{"create"}),
 			M{"apiGroups": []any{""}, "resources": []any{"serviceaccounts"}, "resourceNames": []any{SecretStoreAccount}, "verbs": []any{"get", "patch"}}},
-		"aep-system": {M{"apiGroups": []any{""}, "resources": []any{"serviceaccounts/token"}, "resourceNames": []any{"aep-bridge", "aep-operator"}, "verbs": []any{"create"}},
+		"aep-system": {M{"apiGroups": []any{""}, "resources": []any{"serviceaccounts/token"}, "resourceNames": []any{"aep-bridge", "aep-operator", PolicyExceptionManager}, "verbs": []any{"create"}},
 			// Build and publisher credentials for the workflow plane's local
 			// secret store and the registry pull credential that Kyverno clones
 			// into environments.
@@ -118,7 +122,7 @@ func (s *session) bootstrapRoles(ctx context.Context, c *Cluster) error {
 // mirrorPullNamespaces receive the registry mirror pull credential before the
 // charts delivered there start pulling images (openchoreo-data-plane is
 // already writable through the data plane Role).
-var mirrorPullNamespaces = []string{"kyverno", "argocd", kinds.KafkaNamespace, ExternalSecretsNamespace}
+var mirrorPullNamespaces = []string{"kyverno", "argocd", kinds.KafkaNamespace, ExternalSecretsNamespace, ScanningNamespace}
 
 // installContract installs the bootstrap contract with the tier's super-admin.
 func (s *session) installContract(ctx context.Context, admin *Cluster) error {

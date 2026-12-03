@@ -52,8 +52,18 @@ func (m *policyMaintenance) Start(ctx context.Context) error {
 					c, e := s.bootstrap(ctx, tier)
 					err = e
 					if err == nil {
-						if e := cleanExceptions(ctx, c, metav1.Now()); e != nil {
+						deleted, e := cleanExceptions(ctx, c, metav1.Now())
+						for _, u := range deleted {
+							s.recordExpiry(ctx, tier, u)
+						}
+						if e != nil {
 							ctrl.LoggerFrom(ctx).Error(e, "expire policy exceptions", "organization", o.Name, "tier", tier)
+						}
+						if e := s.executeExceptions(ctx, c, tier, time.Now().UTC()); e != nil {
+							ctrl.LoggerFrom(ctx).Error(e, "execute policy exceptions", "organization", o.Name, "tier", tier)
+						}
+						if e := s.maintainScanning(ctx, c, tier, time.Now().UTC()); e != nil {
+							ctrl.LoggerFrom(ctx).Error(e, "compliance scanning", "organization", o.Name, "tier", tier)
 						}
 						err = s.collectCompliance(ctx, c, tier, time.Now().UTC())
 					}

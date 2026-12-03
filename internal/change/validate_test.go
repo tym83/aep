@@ -127,7 +127,7 @@ func TestValidateSpecOperations(t *testing.T) {
 		{name: "policy-exception ok", mutate: func(s *api.ChangeRequestSpec) {
 			s.Operation = api.OperationPolicyException
 			s.Target = api.ChangeTarget{Kind: "Organization", Name: "acme"}
-			s.Desired = rawJSON(`{"policy":"no-latest-tag","owner":"bob","expires":"2027-01-01T00:00:00Z"}`)
+			s.Desired = rawJSON(`{"tier":"nonprod","policy":"aep-baseline","rules":["safe-containers"],"namespace":"shop","names":["web"],"owner":"bob","expires":"2026-12-01T00:00:00Z"}`)
 		}},
 		{name: "policy-exception expired", mutate: func(s *api.ChangeRequestSpec) {
 			s.Operation = api.OperationPolicyException

@@ -126,10 +126,23 @@ artifacts:
   kind: image
   ref: index.docker.io/alpine/k8s
   version: 1.34.13
+- digest: sha256:6ec44f70a156bc2b622a421c6848b280bfd514fd28ae198d8e78ea1c943984ea
+  kind: image
+  ref: index.docker.io/aquasec/kube-bench
+  version: v0.17.0
 - digest: sha256:014a95f21c9edf6abe0aea6b07353f96baa4ec291c427bb1176dc7c93a85845c
   kind: image
   ref: index.docker.io/vllm/vllm-openai
   version: sha256:014a95f21c9edf6abe0aea6b07353f96baa4ec291c427bb1176dc7c93a85845c
+- digest: sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+  kind: image
+  ref: mirror.gcr.io/aquasec/trivy
+  version: 0.69.3
+- digest: sha256:448484ece65e26f1c7237c8d20dab997f5a8319968286a09e188140b863cf1f9
+  kind: image
+  ref: mirror.gcr.io/aquasec/trivy-operator
+  signature: sha256:37088c060c154298c14a484ead3ec12b7a9afd93c8d6e969b23bf8a7b179db59
+  version: 0.30.1
 - digest: sha256:71b36f4c29cdda5f38d0efa5cfd0e988a61c96ff6a0f7abe3d30275b94705709
   kind: chart
   layout: release/artifacts
@@ -151,6 +164,10 @@ artifacts:
   kind: chart
   ref: oci://cr.openchoreo.dev/openchoreo/helm-charts/openchoreo-data-plane
   version: 1.4.0-m.3
+- digest: sha256:39caa565eaac9388bf5d86b9853e7535ae41703b4068475ea553c3e97754c06f
+  kind: chart
+  ref: oci://ghcr.io/aquasecurity/helm-charts/trivy-operator
+  version: 0.32.1
 - digest: sha256:b65f599920488db6e2585e3dca56bc9f0e186e6dc9c5e295dd5872a6acdbcf4a
   kind: chart
   ref: oci://ghcr.io/external-secrets/charts/external-secrets
@@ -232,7 +249,7 @@ artifacts:
   ref: oci://ghcr.io/tym83/aep/charts/aep-mcp
   signature: required-at-publish
   version: 0.1.5
-- digest: sha256:a23f1ef3a19e2d121b14b8fa2903b214bad820a32f8464290a74f946fef3bdf2
+- digest: sha256:b5f46b9c03ff6e5ca5a3c004458be8bc59af6a3e255a026b5466c7b50d7c9bd2
   kind: chart
   layout: release/artifacts
   ref: oci://ghcr.io/tym83/aep/charts/aep-operator
@@ -255,24 +272,24 @@ artifacts:
   layout: release/artifacts
   ref: oci://ghcr.io/tym83/aep/charts/klusterlet
   version: 1.4.0
-- digest: sha256:da9044a1a93f77f33293f82ec3fff63db7b678bef8d1ee387f75940f4422d216
+- digest: sha256:4242fba6f5159c8b47e2134a907603c7918bc7d4efdcbe3b47069a4007cfa217
   kind: chart
   layout: release/artifacts
   ref: oci://ghcr.io/tym83/aep/policies/app-cluster-baseline
   signature: required-at-publish
-  version: 0.1.8
-- digest: sha256:8caf896da10f8102e5fe9bd4543962d19dab6619f228618ab455d301b060466d
+  version: 0.1.9
+- digest: sha256:b62fb0c0fc10d91c31f27845cf8decb61016a57c343059bb3f8e25cc26ab3cb8
   kind: chart
   layout: release/artifacts
   ref: oci://ghcr.io/tym83/aep/policies/app-cluster-nonprod
   signature: required-at-publish
-  version: 0.1.8
-- digest: sha256:707f823fd8142b92e37bc4e5467fc31a7945addd373a89da3d54e156d97d3a29
+  version: 0.1.9
+- digest: sha256:a5c4b45f639673fca0f9df7f1e3b12608cb0b3de30dc0c0c8d0c9c522bc38053
   kind: chart
   layout: release/artifacts
   ref: oci://ghcr.io/tym83/aep/policies/app-cluster-prod
   signature: required-at-publish
-  version: 0.1.8
+  version: 0.1.9
 - digest: sha256:ad666d23547fb56df3e499e37ad3a61aa24b4984edb13d30c9ebedde762e40b3
   kind: chart
   ref: oci://quay.io/strimzi-helm/strimzi-kafka-operator
@@ -385,5 +402,5 @@ artifacts:
   ref: registry.k8s.io/kubectl
   signature: sha256:77ca989196efec4180f9ece74600f78388bf5dc6b514f0f26a7ecee0562ab8e8
   version: v1.36.0
-inputs: 8b6e9160596d60f2f8f64498d240ba1d6dee9cf18a16df868145a62c874d6c7c
+inputs: 1880b718f9dab7c93681205d164ef8ea7b8d5db3767cda16f3fc36a9e71f6065
 schema: 1

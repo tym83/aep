@@ -12,7 +12,7 @@ import (
 )
 
 const KyvernoChartVersion = "3.9.2" // Kyverno 1.19.2; legacy ClusterPolicy rules remain supported.
-const PolicyBundleVersion = "0.1.8"
+const PolicyBundleVersion = "0.1.9"
 
 func policyRelease(o *api.Organization, tier, name string, values M) *unstructured.Unstructured {
 	spec := M{"interval": "5m", "timeout": "10m", "releaseName": name, "targetNamespace": "kyverno", "storageNamespace": "kyverno",
@@ -146,11 +146,12 @@ func (s *session) policies(ctx context.Context) error {
 
 // Expiry cleanup runs with the tier-local operator SA, never remote admin credentials.
 // Preconditions prevent deleting an exception whose expiry was concurrently extended.
-func cleanExceptions(ctx context.Context, c *Cluster, now metav1.Time) error {
+func cleanExceptions(ctx context.Context, c *Cluster, now metav1.Time) ([]unstructured.Unstructured, error) {
+	deleted := []unstructured.Unstructured{}
 	for _, av := range []string{"kyverno.io/v2", "policies.kyverno.io/v1beta1"} {
 		items, err := c.list(ctx, av, "policyexceptions", "aep-system")
 		if err != nil {
-			return err
+			return deleted, err
 		}
 		for _, u := range items {
 			expiry, err := parseExpiry(u.GetAnnotations()["aep.aenix.io/expires"])
@@ -159,9 +160,10 @@ func cleanExceptions(ctx context.Context, c *Cluster, now metav1.Time) error {
 			}
 			uid, rv := u.GetUID(), u.GetResourceVersion()
 			if err := c.resource(av, "policyexceptions", "aep-system").Delete(ctx, u.GetName(), metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid, ResourceVersion: &rv}}); err != nil {
-				return err
+				return deleted, err
 			}
+			deleted = append(deleted, u)
 		}
 	}
-	return nil
+	return deleted, nil
 }
