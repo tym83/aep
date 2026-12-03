@@ -19,7 +19,7 @@ export function createRouter(options: {
     const read =
       req.method === 'GET' &&
       (/^\/v1\/me$/.test(req.path) ||
-        /^\/v1\/organizations\/[a-z0-9-]+\/(services|changes|compliance|compliance\/findings|costs|alerts)$/.test(
+        /^\/v1\/organizations\/[a-z0-9-]+\/(services|changes|compliance|compliance\/findings|costs|alerts|audit\/status)$/.test(
           req.path,
         ) ||
         /^\/v1\/organizations\/[a-z0-9-]+\/compliance\/runs\/[a-z0-9-]+$/.test(

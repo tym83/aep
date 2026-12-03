@@ -26,6 +26,12 @@ openchoreoAudit:
   selector: app.kubernetes.io/component=api-server
   container: api-server
   source: openchoreo
+# Per-organization SIEM delivery from Organization.spec.audit (docs/audit.md).
+# Each organization gets a durable queue of queueBytes on the spool volume;
+# size storage for spoolBytes x 2 plus queueBytes x 2 per organization.
+organizationAudit:
+  enabled: true
+  queueBytes: 16777216
 resources:
   requests: {cpu: 100m, memory: 256Mi}
   limits: {memory: 1Gi}

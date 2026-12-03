@@ -184,6 +184,61 @@ export type Alerts = {
   items: Alert[];
   truncated: boolean;
 };
+export type AuditErrorStatus = {
+  class: string;
+  httpStatus?: number;
+  at: string;
+};
+export type AuditDestinationStatus = {
+  name: string;
+  type: string;
+  format?: string;
+  ready: boolean;
+  lastAttemptAt?: string;
+  lastAckAt?: string;
+  lastAckSequence?: number;
+  lastAckEventId?: string;
+  backlog: number;
+  oldestPendingAt?: string;
+  delivered: number;
+  dropped: number;
+  lastDropAt?: string;
+  consecutiveFailures: number;
+  lastError?: AuditErrorStatus;
+};
+export type AuditSourceStatus = {
+  name: string;
+  category: string;
+  organization?: string;
+  lastSeen?: string;
+  lastEvent?: string;
+};
+export type AuditStatus = {
+  organization: string;
+  state: 'notConfigured' | 'healthy' | 'degraded' | 'unknown';
+  stale: boolean;
+  generation: number;
+  configGeneration?: number;
+  updatedAt?: string;
+  suspended?: boolean;
+  sources: AuditSourceStatus[];
+  lastEventAt?: string;
+  queue?: {
+    events: number;
+    bytes: number;
+    capacityBytes: number;
+    lastSequence: number;
+  };
+  destinations: AuditDestinationStatus[];
+  conditions: {
+    type: string;
+    status: string;
+    reason: string;
+    message: string;
+    observedGeneration: number;
+    current: boolean;
+  }[];
+};
 export type Cost = {
   day: string;
   group: string;
@@ -300,6 +355,11 @@ export class AepApi {
   compliance(org: string) {
     return this.request<{ organization: string; items: ComplianceTier[] }>(
       `/v1/organizations/${encodeURIComponent(org)}/compliance`,
+    );
+  }
+  auditStatus(org: string) {
+    return this.request<AuditStatus>(
+      `/v1/organizations/${encodeURIComponent(org)}/audit/status`,
     );
   }
   findings(

@@ -64,6 +64,8 @@ type config struct {
 	GitOps     *gitopsConfig
 	Secrets    *secretsConfig
 	Compliance *complianceConfig
+	// Runs whenever managementKubeconfig is set unless audit.disabled.
+	Audit *auditConfig
 }
 type action struct {
 	Endpoint, Path, Method, Fixture string

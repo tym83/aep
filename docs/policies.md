@@ -140,7 +140,8 @@ according to their own rules and mode.
 Pinned upstream: [Kyverno chart 3.9.2 / Kyverno 1.19.2](https://github.com/kyverno/kyverno/blob/release-1.19/charts/kyverno/Chart.yaml).
 It supports the requested `kyverno.io` ClusterPolicy rules. Do not upgrade to a
 version that removes legacy policy execution without migrating and testing them.
-The bundle chart version is `0.1.9`.
+The bundle chart version is `0.1.9`, the operator's `PolicyBundleVersion`;
+the chart versions under `policies/` and that constant change together.
 
 ```sh
 make policies-package

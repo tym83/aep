@@ -59,11 +59,30 @@ func (s *controlPlaneSession) cluster(ctx context.Context) error {
 	c := s.cp.Spec.Cluster
 	n := c.NodeGroup
 	addons := M{"certManager": M{"enabled": true}, "gatewayAPI": M{"enabled": true}}
+	spec := M{"version": c.Version, "storageClass": c.StorageClass, "addons": addons}
+	// The API server audit flags are added only once their Secret exists,
+	// and removed when audit is turned off; other control plane values
+	// stay as Cozystack defaulted them.
+	s.audit = s.prepareAudit(ctx)
+	live, err := s.liveControlPlane(ctx)
+	if err != nil {
+		return err
+	}
+	switch {
+	case s.cp.Spec.Audit == nil && hasAuditFlags(live):
+		spec["controlPlane"] = withAuditAPIServer(live, false)
+	case s.audit.wired:
+		spec["controlPlane"] = withAuditAPIServer(live, true)
+	case s.audit.err != nil && auditReason(s.audit.err) == "":
+		// A transient API failure must not restart the API server
+		// without its flags; retry.
+		return s.audit.err
+	}
 	for _, item := range []struct {
 		resource string
 		u        *unstructured.Unstructured
 	}{
-		{"kuberneteses", obj(appsAPI, "Kubernetes", s.ns, c.Name, M{"version": c.Version, "storageClass": c.StorageClass, "addons": addons})},
+		{"kuberneteses", obj(appsAPI, "Kubernetes", s.ns, c.Name, spec)},
 		{"kubernetesnodeses", obj(appsAPI, "KubernetesNodes", s.ns, c.Name+"-md0", M{"cluster": c.Name, "version": c.Version, "storageClass": c.StorageClass, "diskSize": n.DiskSize, "instanceType": n.InstanceType, "minReplicas": int64(n.MinReplicas), "maxReplicas": int64(n.MaxReplicas), "roles": []any{}})},
 	} {
 		if e := s.r.Management.applyAs(ctx, s.owner, item.resource, item.u); e != nil {
@@ -146,6 +165,8 @@ func controlPlaneNamespaceRules() []any {
 		rule("", []string{"serviceaccounts"}, []string{"get", "patch"}),
 		rule("", []string{"pods"}, []string{"get", "list", "delete"}),
 		rule("gateway.kgateway.dev", []string{"gatewayparameters"}, []string{"get", "create", "patch", "delete"}),
+		// Mint tokens of the audit log reader only.
+		M{"apiGroups": []any{""}, "resources": []any{"serviceaccounts/token"}, "resourceNames": []any{AuditLogReaderAccount}, "verbs": []any{"create"}},
 	}
 }
 
@@ -161,7 +182,7 @@ func controlPlaneTokenRules() []any {
 // controlPlaneContractRevision identifies the installed identity contract,
 // so a changed contract is reinstalled with the super-admin credential.
 func controlPlaneContractRevision() (string, error) {
-	b, e := json.Marshal([]any{controlPlaneOperatorRules(), controlPlaneNamespaceRules(), controlPlaneTokenRules()})
+	b, e := json.Marshal([]any{controlPlaneOperatorRules(), controlPlaneNamespaceRules(), controlPlaneTokenRules(), auditLogReaderRules()})
 	if e != nil {
 		return "", e
 	}
@@ -209,6 +230,13 @@ func (s *controlPlaneSession) installContract(ctx context.Context, admin *Cluste
 	tokenBinding := obj("rbac.authorization.k8s.io/v1", "RoleBinding", "kube-system", controlPlaneOperatorAccount, nil)
 	tokenBinding.Object["roleRef"] = M{"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": controlPlaneOperatorAccount}
 	tokenBinding.Object["subjects"] = subject
+	// The audit log reader only reads OpenChoreo API pods and their logs;
+	// the forwarder collects AUDIT-LOG records with its token.
+	readerRole := obj("rbac.authorization.k8s.io/v1", "Role", OpenChoreoNamespace, AuditLogReaderAccount, nil)
+	readerRole.Object["rules"] = auditLogReaderRules()
+	readerBinding := obj("rbac.authorization.k8s.io/v1", "RoleBinding", OpenChoreoNamespace, AuditLogReaderAccount, nil)
+	readerBinding.Object["roleRef"] = M{"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": AuditLogReaderAccount}
+	readerBinding.Object["subjects"] = []any{M{"kind": "ServiceAccount", "name": AuditLogReaderAccount, "namespace": OpenChoreoNamespace}}
 	for _, item := range []struct {
 		resource string
 		u        *unstructured.Unstructured
@@ -216,6 +244,8 @@ func (s *controlPlaneSession) installContract(ctx context.Context, admin *Cluste
 		{"serviceaccounts", obj("v1", "ServiceAccount", controlPlaneOperatorNamespace, controlPlaneOperatorAccount, nil)},
 		{"clusterroles", role}, {"clusterrolebindings", binding}, {"roles", nsRole}, {"rolebindings", nsBinding},
 		{"roles", tokenRole}, {"rolebindings", tokenBinding},
+		{"serviceaccounts", obj("v1", "ServiceAccount", OpenChoreoNamespace, AuditLogReaderAccount, nil)},
+		{"roles", readerRole}, {"rolebindings", readerBinding},
 	} {
 		if e := admin.applyAs(ctx, s.owner, item.resource, item.u); e != nil {
 			return e

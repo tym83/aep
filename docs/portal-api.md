@@ -219,6 +219,48 @@ Snapshots are read from `--namespace` (default `aep-system`), which must match
 the operator namespace. The `charts/aep-read-api` chart configures this through
 `complianceNamespace` and grants ConfigMap get access only in that namespace.
 
+### GET /v1/organizations/{org}/audit/status
+
+Requires platform, admin or auditor of that organization (canonical groups).
+Returns the delivery state of the organization's audit stream to the SIEM
+destinations of `spec.audit` (see [audit.md](audit.md)). Responses are
+`Cache-Control: no-store`; an unreadable forwarder status returns 503.
+
+```json
+{
+  "organization": "acme",
+  "state": "healthy",
+  "stale": false,
+  "generation": 4,
+  "configGeneration": 4,
+  "updatedAt": "2026-12-02T12:00:15Z",
+  "sources": [{"name": "management-watch", "category": "management", "lastSeen": "2026-12-02T12:00:01Z", "lastEvent": "2026-12-02T11:58:40Z"}],
+  "lastEventAt": "2026-12-02T11:58:40Z",
+  "queue": {"events": 0, "bytes": 0, "capacityBytes": 16777216, "lastSequence": 812},
+  "destinations": [{
+    "name": "sentinel", "type": "syslog", "format": "cef", "ready": true,
+    "lastAttemptAt": "2026-12-02T11:58:41Z", "lastAckAt": "2026-12-02T11:58:41Z",
+    "lastAckSequence": 812, "lastAckEventId": "4b1f...", "backlog": 0,
+    "delivered": 812, "dropped": 0, "consecutiveFailures": 0
+  }],
+  "conditions": [
+    {"type": "AuditSourcesReady", "status": "True", "reason": "Reconciled", "message": "Receiving from management-watch", "observedGeneration": 4, "current": true}
+  ]
+}
+```
+
+`state` is `notConfigured` without `spec.audit`; `unknown` when the forwarder
+status is missing, older than two minutes or written for an older generation
+(`stale` is then true); `healthy` only when AuditSourcesReady, AuditDestinationsReady and
+AuditDeliveryHealthy are True for the current generation; `degraded` otherwise. A
+source never seen has no `lastSeen` and is never counted as healthy. Errors are
+reported only as a class (`config`, `auth`, `tls`, `network`, `timeout`,
+`throttled`, `rejected`, `server`, `unacknowledged`) with the HTTP status and
+time: no endpoint, credential or receiver message is returned. Status is read
+from `aep-audit-status-<org>` in `--audit-namespace` (chart value
+`auditNamespace`, default the compliance namespace). The portal Audit page at
+`/aep/audit` shows it and refreshes every minute.
+
 ### GET /v1/organizations/{org}/projects/{project}/components/{component}/environments/{environment}/logs
 
 Returns the OpenChoreo pod log response for a deployed component. Query:

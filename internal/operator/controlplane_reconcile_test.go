@@ -53,6 +53,7 @@ func fakeCluster(objects ...runtime.Object) (*Cluster, *dynamicfake.FakeDynamicC
 		{"source.toolkit.fluxcd.io/v1", "ocirepositories", "OCIRepositoryList"},
 		{"networking.k8s.io/v1", "ingresses", "IngressList"},
 		{"cilium.io/v2", "ciliumclusterwidenetworkpolicies", "CiliumClusterwideNetworkPolicyList"},
+		{"cilium.io/v2", "ciliumnetworkpolicies", "CiliumNetworkPolicyList"},
 		{appsAPI, "kubernetesnodeses", "KubernetesNodesList"},
 		{appsAPI, "kuberneteses", "KubernetesList"},
 		{appsAPI, "postgreses", "PostgresList"},

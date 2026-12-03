@@ -58,7 +58,7 @@ const ControlPlaneFinalizer = "aep.aenix.io/control-plane-cleanup"
 const DeletePortalDatabaseAnnotation = "aep.aenix.io/delete-portal-database"
 
 // controlPlaneConditionTypes are the conditions of the implemented steps.
-var controlPlaneConditionTypes = []string{"TenantReady", "NetworkPathsReady", "ClusterReady", "AccessReady", "PrerequisitesReady", "OpenChoreoReady", "GatewayReady", "IngressReady", "SecretsReady", SecretsAccessCondition, "ContentReady", "Hardened"}
+var controlPlaneConditionTypes = []string{"TenantReady", "NetworkPathsReady", "ClusterReady", "AccessReady", "PrerequisitesReady", "OpenChoreoReady", "GatewayReady", "IngressReady", "SecretsReady", SecretsAccessCondition, "ContentReady", "Hardened", AuditReadyCondition}
 
 func (r *ControlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	cp := &api.ControlPlane{}
@@ -175,6 +175,10 @@ type controlPlaneSession struct {
 	secretsMessage string
 	// secretsAccessMessage reports how people sign in to OpenBao.
 	secretsAccessMessage string
+	// audit is the outcome of preparing the API server audit wiring in the
+	// cluster step; auditMessage and auditOKReason report AuditReady.
+	audit                       controlPlaneAuditState
+	auditMessage, auditOKReason string
 }
 
 func (r *ControlPlaneReconciler) session(cp *api.ControlPlane) *controlPlaneSession {
@@ -188,13 +192,16 @@ func (r *ControlPlaneReconciler) session(cp *api.ControlPlane) *controlPlaneSess
 
 // steps lists the control plane reconcile steps in dependency order. Content
 // does not block hardening, which Organizations wait for, but holds Ready.
-// Audit (AuditReady) is not implemented yet and does not hold Ready.
+// Audit (AuditReady) reports the API server audit wiring and does not hold
+// Ready: a forwarder outage must not take the control plane out of service.
 func (s *controlPlaneSession) steps() []reconcileStep {
 	return []reconcileStep{
 		{name: "TenantReady", run: s.tenant},
 		// Root etcd must be reachable before the cluster can become Ready.
 		{name: "NetworkPathsReady", run: s.networkPaths},
 		{name: "ClusterReady", run: s.cluster},
+		// The cluster step prepared the audit wiring; report it right away.
+		{name: AuditReadyCondition, run: s.auditReady, nonBlocking: true, message: func() string { return s.auditMessage }, okReason: func() string { return s.auditOKReason }, reason: auditReason},
 		{name: "AccessReady", run: s.access},
 		{name: "PrerequisitesReady", run: s.prerequisites},
 		{name: "OpenChoreoReady", run: s.openChoreo},
@@ -229,11 +236,6 @@ func (c controlPlaneStatus) setCondition(t string, ok bool, reason, msg string) 
 // only when it changed.
 func (c controlPlaneStatus) updateStatus(ctx context.Context) error {
 	cp := c.s.cp
-	if cp.Spec.Audit == nil {
-		setControlPlaneCondition(cp, "AuditReady", true, "Disabled", "Audit is not configured")
-	} else {
-		setControlPlaneCondition(cp, "AuditReady", false, "NotImplemented", "Audit provisioning is not implemented in this operator version; Ready does not wait for it")
-	}
 	if cp.Status.Phase == "Ready" {
 		setControlPlaneCondition(cp, "Ready", true, "Reconciled", "Control plane is ready")
 	} else {

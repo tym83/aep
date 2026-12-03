@@ -188,7 +188,7 @@ artifacts:
   ref: oci://ghcr.io/tym83/aep/charts/aep-alert-notifier
   signature: required-at-publish
   version: 0.1.0
-- digest: sha256:b0410f5e330f0b48c786935dc9a0978a353f0183a7337f257c64ba078ba6b8fb
+- digest: sha256:52b49afe3e676dee7e255d47325dd5673e348ad4037ed9213362457b5511250c
   kind: chart
   layout: release/artifacts
   ref: oci://ghcr.io/tym83/aep/charts/aep-audit-forwarder
@@ -260,13 +260,13 @@ artifacts:
   ref: oci://ghcr.io/tym83/aep/charts/aep-mcp
   signature: required-at-publish
   version: 0.1.5
-- digest: sha256:0e40550742bba9cd3e254dbbae3d6064cd241af87ea797348c0e1df133d737ae
+- digest: sha256:dc7c0dabea6f520c084ae1ad4507c8a0d60172fc7c6ec39facfc8c96cf804b32
   kind: chart
   layout: release/artifacts
   ref: oci://ghcr.io/tym83/aep/charts/aep-operator
   signature: required-at-publish
   version: 0.1.5
-- digest: sha256:9ba7759ea361dbd9dc4aedfcaa48787b0cf59e6baa37e0a19f06940efdbac8f9
+- digest: sha256:fbd83af2176ff80685d5e1deeb41c05d5ad248e23506e69b5b64e500b3894f75
   kind: chart
   layout: release/artifacts
   ref: oci://ghcr.io/tym83/aep/charts/aep-read-api
@@ -413,5 +413,5 @@ artifacts:
   ref: registry.k8s.io/kubectl
   signature: sha256:77ca989196efec4180f9ece74600f78388bf5dc6b514f0f26a7ecee0562ab8e8
   version: v1.36.0
-inputs: 92ed1a75c7cc341747f24437f8aab5f2e63a764e7923368ece93dde50a733e6b
+inputs: f363ccbd0f6935a75a380c544c29217b3fb921d565f6ec199397d1a82f1bf06e
 schema: 1

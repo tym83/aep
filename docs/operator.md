@@ -531,6 +531,32 @@ namespace stays. After the takeover `AEP_CLIENT_SECRET` may be removed from the
 credentials Secret. Verify the takeover on a stand first, as for any Helm
 release Flux adopts.
 
+## Audit delivery
+
+`spec.audit` sends the organization's audit stream to its SIEM and archive
+destinations through the shared audit forwarder ([audit.md](audit.md)). The
+operator validates the spec, checks that every referenced Secret exists in the
+audit namespace (`--audit-namespace`, default `aep-system`), carries the label
+`aep.aenix.io/audit-organization=<org>` and has the keys its destination type
+needs, and writes ConfigMap `aep-audit-org-<org>` with the configuration
+(Secret names only). It reads the forwarder's `aep-audit-status-<org>` and
+reports three conditions, none of which blocks other steps or holds the
+Organization:
+
+| Condition | True when | Typical False reasons |
+|---|---|---|
+| `AuditDestinationsReady` | The forwarder applies the current generation and built every destination | `InvalidSpec`, `SecretNotFound`, `SecretNotBound`, `SecretIncomplete`, `DestinationInvalid`, `ConfigurationRefused`, `StatusUnknown`, `StatusStale` |
+| `AuditSourcesReady` | Every selected source category has a source with a heartbeat in the last 15 minutes | `SourceNotRegistered`, `SourceStale`, `StatusStale` |
+| `AuditDeliveryHealthy` | No destination is failing, none has an event older than five minutes, none dropped events in the last hour | `DeliveryFailing`, `DeliveryLagging`, `BacklogOverflow`, `Suspended`, `StatusStale` |
+
+Without `spec.audit` all three are True with reason `NotConfigured` and the
+configuration ConfigMap is removed. Status older than two minutes is unknown,
+never healthy. Deleting the Organization removes the configuration; the
+forwarder keeps the organization's queue on its volume.
+
+The `spec.audit` schema generator is
+`python3 tools/generate-organization-audit.py`.
+
 ## Component access
 
 AEP components that run once per management cluster need rights in every
@@ -591,6 +617,8 @@ the API server refuses the binding (`bind` missing).
 | `--keycloak-idp-alias` | Empty: no federation mapping. Alias of the realm's OIDC (`oidc`, `keycloak-oidc`) or SAML identity provider whose external groups `spec.access` lists; requires `--keycloak-enabled` |
 | `--keycloak-idp-groups-claim` | `groups`; the provider's claim (OIDC) or attribute (SAML) carrying external group names |
 | `--keycloak-manage-clients` | `true`; with `--keycloak-enabled`, manage the per-organization Keycloak clients and their credential Secrets (chart `keycloak.manageClients`), see [Keycloak clients](#keycloak-clients) |
+| `--audit-namespace` | `aep-system`; namespace of the shared audit forwarder: organization audit configurations, destination Secrets and status (chart `audit.namespace`), see [Audit delivery](#audit-delivery) |
+| `--audit-ca-secret` | `aep-audit-tls`; the forwarder serving certificate Secret in the audit namespace whose `ca.crt` ControlPlane API servers trust (chart `audit.caSecret`) |
 | `--itsm-namespace-template` | `itsm-{org}`; bridge namespace of an Organization with `spec.itsm`; must contain `{org}` (chart `itsm.namespaceTemplate`), see [ITSM bridge](#itsm-bridge) |
 | `--itsm-chart-name` | `aep-itsm-bridge` (chart `itsm.chart.name`) |
 | `--itsm-chart-source` | `kind/namespace/name` of the Flux chart source (chart `itsm.chart.sourceRef`, default `HelmRepository/aep-gitops/aep`) |
@@ -625,7 +653,8 @@ step; a step waits for the previous ones:
 |---|---|
 | `TenantReady` | Tenant `spec.tenant.name` in `spec.tenant.parent`, all tenant services off, `spec.tenant.quotas` |
 | `NetworkPathsReady` | With `--tenant-egress-workaround`, CCNP `aep-cp-<name>-root-egress` lets the tenant reach root etcd and ingress |
-| `ClusterReady` | Kubernetes `spec.cluster.name` with cert-manager and Gateway API addons, KubernetesNodes `<cluster>-md0`; waits for the control plane, addons and `minReplicas` Ready nodes, with the same remediation as tier clusters |
+| `ClusterReady` | Kubernetes `spec.cluster.name` with cert-manager and Gateway API addons, KubernetesNodes `<cluster>-md0`; waits for the control plane, addons and `minReplicas` Ready nodes, with the same remediation as tier clusters. With `spec.audit`, the API server audit flags, volume and mount are added once their Secret exists (see `AuditReady`) and removed when `spec.audit` is removed |
+| `AuditReady` | With `spec.audit`: the source registration Secret `aep-audit-source-cp-<name>` in the audit namespace (token generated once, or `spec.audit.tokenSecretRef` key `token` in the operator namespace), Secret `aep-audit-apiserver` in the tenant namespace (audit policy, webhook kubeconfig to the forwarder Service, the forwarder CA from `--audit-ca-secret`), CiliumNetworkPolicy `aep-audit-egress` from the API server to the forwarder; `spec.audit.openChoreoAPI` also enables OpenChoreo's API audit records and registers their collection: a token of the aep-cp ServiceAccount `openchoreo-control-plane/aep-audit-log-reader` (pods and `pods/log` read only, part of the identity contract) minted by the operator, renewed before expiry and written to `aep-audit-source-oc-<name>` in the audit namespace. True once the forwarder reports a heartbeat of source `controlplane-<name>` (and `openchoreo-<name>`); `Disabled` without `spec.audit`; does not block other steps or hold `Ready`, see [audit.md](audit.md#control-plane-api-server-audit) |
 | `AccessReady` | With the cluster's super-admin kubeconfig, only once or when the contract changes: ServiceAccount `kube-system/aep-operator`, a ClusterRole for OpenChoreo resources, namespaces, admission policies and RBAC, and a Role in `openchoreo-control-plane`; the token is stored in `<namespace>/operator-access-cp-<name>` and renewed before expiry |
 | `PrerequisitesReady` | Mirror pull secret in `openchoreo-control-plane`, HelmReleases `aep-cp-kgateway-crds` and `aep-cp-kgateway`, GatewayParameters `aep-mirror-pull`. aep-cp itself runs no External Secrets |
 | `OpenChoreoReady` | Cozystack Postgres `portal`, its credentials as `openchoreo-control-plane/aep-portal-db` and a selectorless Service `aep-portal-db` whose EndpointSlice points at the management ClusterIP of `postgres-portal-rw`; Secret `backstage-secrets` (session secret generated once and kept, client secret from `spec.oidc.portalClient.secretRef`, unused Jenkins key); optional ConfigMap `aep-oidc-ca`; HelmRelease `aep-cp-openchoreo-control-plane` |
@@ -636,9 +665,8 @@ step; a step waits for the previous ones:
 | `ContentReady` | The content below; does not block `Hardened` |
 | `Hardened` | Prunes chart-managed broad bootstrap bindings as below, without needing an Organization |
 
-`Ready` is True when these steps succeed. `AuditReady` is not implemented in
-this release: it reports `NotImplemented` (`Disabled` without `spec.audit`) and
-does not hold `Ready`. Status reports `outputs.kubeconfigSecretRef`,
+`Ready` is True when these steps succeed; `AuditReady` does not hold it, so a
+forwarder outage does not take the control plane out of service. Status reports `outputs.kubeconfigSecretRef`,
 `outputs.tenantNamespace`, `outputs.clusterName`, `endpoints` (with
 `endpoints.secrets`, the OpenBao address people sign in to) and `gateway`.
 

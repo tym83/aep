@@ -132,6 +132,8 @@ func parseFlags(fs *flag.FlagSet, args []string) (*operator.Reconciler, *setting
 	fs.StringVar(&o.ITSMAEPURL, "itsm-aep-url", "", "Change service URL the ITSM bridges call")
 	fs.StringVar(&o.ITSMAEPTokenURL, "itsm-aep-token-url", "", "Token endpoint of the ITSM bridge clients; default the Keycloak realm's")
 	fs.StringVar(&o.ITSMConfirmationURL, "itsm-confirmation-url", "", "Approval UI base URL the ITSM bridges link approvers to")
+	fs.StringVar(&o.AuditNamespace, "audit-namespace", operator.DefaultAuditNamespace, "Namespace of the shared audit forwarder: organization audit configurations, destination Secrets and status")
+	fs.StringVar(&o.AuditCASecret, "audit-ca-secret", operator.DefaultAuditCASecret, "Serving certificate Secret of the audit forwarder in the audit namespace; its ca.crt is trusted by control plane API servers")
 	fs.StringVar(&o.ITSMAEPAudience, "itsm-aep-audience", "", "Audience added to the aep-itsm-<org> client tokens: the change service's oidc.audience; empty adds none")
 	fs.StringVar(&o.AlertingChartName, "alerting-chart-name", operator.DefaultAlertNotifierChart, "Alert notifier chart name in the chart source")
 	fs.StringVar(&o.AlertingChartVersion, "alerting-chart-version", releaseChartVersion(version.Version), "Alert notifier chart version; empty follows the newest chart of the source")

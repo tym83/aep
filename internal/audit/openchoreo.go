@@ -85,7 +85,15 @@ func (r *recent) add(id string) bool {
 // lookback before now, reconnects resume from the last record time, and a
 // bounded ID set drops overlap duplicates. Log rotation or pod loss before a
 // record is read is not recoverable here; alert on the source's own gaps.
-func FollowOpenChoreoAudit(ctx context.Context, c kubernetes.Interface, namespace, selector, container, source string, lookback time.Duration, s *Spool) {
+//
+// beat, when given, is called after every successful pod listing (0) and
+// every appended record (1): the source heartbeat.
+func FollowOpenChoreoAudit(ctx context.Context, c kubernetes.Interface, namespace, selector, container, source string, lookback time.Duration, s *Spool, beat ...func(events int)) {
+	heartbeat := func(n int) {
+		for _, b := range beat {
+			b(n)
+		}
+	}
 	ids := &recent{seen: map[string]bool{}, limit: 10000}
 	var mu sync.Mutex
 	following := map[string]bool{}
@@ -94,6 +102,7 @@ func FollowOpenChoreoAudit(ctx context.Context, c kubernetes.Interface, namespac
 		if err != nil {
 			log.Printf("openchoreo audit: list pods: %v", err)
 		} else {
+			heartbeat(0)
 			for _, p := range pods.Items {
 				mu.Lock()
 				started := following[p.Name]
@@ -105,7 +114,7 @@ func FollowOpenChoreoAudit(ctx context.Context, c kubernetes.Interface, namespac
 					continue
 				}
 				go func(pod string) {
-					followPod(ctx, c, namespace, pod, container, source, time.Now().Add(-lookback), ids, s)
+					followPod(ctx, c, namespace, pod, container, source, time.Now().Add(-lookback), ids, s, heartbeat)
 					mu.Lock()
 					delete(following, pod)
 					mu.Unlock()
@@ -119,7 +128,7 @@ func FollowOpenChoreoAudit(ctx context.Context, c kubernetes.Interface, namespac
 	}
 }
 
-func followPod(ctx context.Context, c kubernetes.Interface, namespace, pod, container, source string, since time.Time, ids *recent, s *Spool) {
+func followPod(ctx context.Context, c kubernetes.Interface, namespace, pod, container, source string, since time.Time, ids *recent, s *Spool, heartbeat func(int)) {
 	for ctx.Err() == nil {
 		t := metav1.NewTime(since)
 		stream, err := c.CoreV1().Pods(namespace).GetLogs(pod, &corev1.PodLogOptions{Container: container, Follow: true, SinceTime: &t}).Stream(ctx)
@@ -145,6 +154,7 @@ func followPod(ctx context.Context, c kubernetes.Interface, namespace, pod, cont
 			}
 			for ctx.Err() == nil {
 				if err := s.Append([]Event{e}); err == nil {
+					heartbeat(1)
 					break
 				} else {
 					log.Printf("openchoreo audit: spool: %v", err)

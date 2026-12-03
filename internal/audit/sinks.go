@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -18,36 +19,75 @@ type OpenSearch struct {
 	URL, Index, Username, Password string
 	Client                         *http.Client
 	DeadLetters                    ObjectWriter
+	// Category names the dead-letter prefix; default opensearch.
+	Category string
 }
 
 func (s OpenSearch) Send(ctx context.Context, events []Event) error {
-	if !strings.HasPrefix(s.URL, "https://") && !strings.HasPrefix(s.URL, "http://127.0.0.1:") {
-		return fmt.Errorf("OpenSearch requires HTTPS")
+	return bulk(ctx, bulkRequest{
+		system: "OpenSearch", url: s.URL, action: "index", index: s.Index, client: s.Client,
+		deadLetters: s.DeadLetters, category: orDefault(s.Category, "opensearch"),
+		authorize: func(r *http.Request) {
+			if s.Username != "" {
+				r.SetBasicAuth(s.Username, s.Password)
+			}
+		},
+		document: func(e Event) any {
+			raw, _ := json.Marshal(e.Details)
+			// Preserve the sealed event while indexing details without dynamic field types.
+			return struct {
+				Event
+				DetailsRaw string `json:"detailsRaw"`
+			}{e, string(raw)}
+		},
+	}, events)
+}
+
+func orDefault(v, fallback string) string {
+	if v == "" {
+		return fallback
+	}
+	return v
+}
+
+// bulkRequest is one Elasticsearch-compatible _bulk delivery.
+type bulkRequest struct {
+	system, url, action, index, pipeline, category string
+	client                                         *http.Client
+	deadLetters                                    ObjectWriter
+	authorize                                      func(*http.Request)
+	document                                       func(Event) any
+}
+
+// bulk sends events with the sealed hash as document ID. Item 2xx succeed;
+// 409 on create is the same document already indexed; permanent item 4xx
+// go to the dead-letter store; everything else is retried.
+func bulk(ctx context.Context, r bulkRequest, events []Event) error {
+	if !strings.HasPrefix(r.url, "https://") && !strings.HasPrefix(r.url, "http://127.0.0.1:") {
+		return &DeliveryError{Class: ClassConfig, Err: fmt.Errorf("%s requires HTTPS", r.system)}
 	}
 	var b bytes.Buffer
 	for _, e := range events {
-		m, _ := json.Marshal(map[string]any{"index": map[string]string{"_index": s.Index, "_id": e.Hash}})
+		m, _ := json.Marshal(map[string]any{r.action: map[string]string{"_index": r.index, "_id": e.Hash}})
 		b.Write(m)
 		b.WriteByte('\n')
-		raw, _ := json.Marshal(e.Details)
-		// Preserve the sealed event while indexing details without dynamic field types.
-		document := struct {
-			Event
-			DetailsRaw string `json:"detailsRaw"`
-		}{e, string(raw)}
-		encoded, _ := json.Marshal(document)
+		encoded, _ := json.Marshal(r.document(e))
 		b.Write(encoded)
 		b.WriteByte('\n')
 	}
-	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(s.URL, "/")+"/_bulk", &b)
+	target := strings.TrimRight(r.url, "/") + "/_bulk"
+	if r.pipeline != "" {
+		target += "?pipeline=" + url.QueryEscape(r.pipeline)
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", target, &b)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/x-ndjson")
-	if s.Username != "" {
-		req.SetBasicAuth(s.Username, s.Password)
+	if r.authorize != nil {
+		r.authorize(req)
 	}
-	c := s.Client
+	c := r.client
 	if c == nil {
 		c = &http.Client{Timeout: 30 * time.Second}
 	}
@@ -57,7 +97,7 @@ func (s OpenSearch) Send(ctx context.Context, events []Event) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("OpenSearch HTTP %d", resp.StatusCode)
+		return httpError(r.system, resp.StatusCode)
 	}
 	var result struct {
 		Errors bool `json:"errors"`
@@ -70,27 +110,28 @@ func (s OpenSearch) Send(ctx context.Context, events []Event) error {
 		} `json:"items"`
 	}
 	if err = json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&result); err != nil {
-		return err
+		return &DeliveryError{Class: ClassServer, Err: fmt.Errorf("%s bulk response: %w", r.system, err)}
 	}
 	if len(result.Items) != len(events) {
-		return fmt.Errorf("OpenSearch incomplete or failed bulk")
+		return &DeliveryError{Class: ClassServer, Err: fmt.Errorf("%s incomplete or failed bulk", r.system)}
 	}
 	var failures []error
 	for i, item := range result.Items {
-		v, ok := item["index"]
+		v, ok := item[r.action]
 		if !ok {
-			failures = append(failures, fmt.Errorf("OpenSearch missing index result"))
+			failures = append(failures, &DeliveryError{Class: ClassServer, Err: fmt.Errorf("%s missing %s result", r.system, r.action)})
 			continue
 		}
-		if v.Status/100 == 2 {
+		if v.Status/100 == 2 || (r.action == "create" && v.Status == 409) {
 			continue
 		}
 		if v.Status >= 400 && v.Status < 500 && v.Status != 408 && v.Status != 429 && v.Status != 401 && v.Status != 403 {
-			if err := deadLetter(ctx, s.DeadLetters, "opensearch", events[i], v.Error.Type, v.Error.Reason); err != nil {
+			if err := deadLetter(ctx, r.deadLetters, r.category, events[i], v.Error.Type, v.Error.Reason); err != nil {
 				failures = append(failures, err)
 			}
 		} else {
-			failures = append(failures, fmt.Errorf("OpenSearch retryable item status=%d error.type=%q error.reason=%q", v.Status, v.Error.Type, v.Error.Reason))
+			class, _ := Classify(httpError(r.system, v.Status))
+			failures = append(failures, &DeliveryError{Class: class, Status: v.Status, Err: fmt.Errorf("%s retryable item status=%d error.type=%q error.reason=%q", r.system, v.Status, v.Error.Type, v.Error.Reason)})
 		}
 	}
 	return errors.Join(failures...)
@@ -99,6 +140,8 @@ func (s OpenSearch) Send(ctx context.Context, events []Event) error {
 type Syslog struct {
 	Address string
 	TLS     *tls.Config
+	// Format is json (default, the sealed event) or cef.
+	Format string
 }
 
 func (s Syslog) Send(ctx context.Context, events []Event) error {
@@ -117,6 +160,9 @@ func (s Syslog) Send(ctx context.Context, events []Event) error {
 	}
 	for _, v := range events {
 		m := syslogMessage(v)
+		if s.Format == "cef" {
+			m = syslogCEF(v)
+		}
 		if _, e = fmt.Fprintf(c, "%d %s", len(m), m); e != nil {
 			return e
 		}
@@ -133,6 +179,30 @@ func syslogMessage(e Event) string {
 	}
 	b, _ := json.Marshal(e)
 	return fmt.Sprintf("<134>1 %s - aep-audit - event - %s", timestamp, b)
+}
+
+// syslogCEF is an RFC5424 record whose MSG is a CEF record, the form the
+// Azure Monitor Agent and other CEF collectors parse.
+func syslogCEF(e Event) string {
+	timestamp := "-"
+	if t, err := time.Parse(time.RFC3339Nano, e.Time); err == nil {
+		timestamp = t.UTC().Format("2006-01-02T15:04:05.000000Z")
+	}
+	return fmt.Sprintf("<%d>1 %s - aep-audit - cef - %s", 128+severityToSyslog(CEFSeverity(e)), timestamp, CEF(e))
+}
+
+// severityToSyslog maps CEF severity to a syslog severity: 7+ error,
+// 5-6 warning, 4 notice, lower informational.
+func severityToSyslog(cef int) int {
+	switch {
+	case cef >= 7:
+		return 3
+	case cef >= 5:
+		return 4
+	case cef == 4:
+		return 5
+	}
+	return 6
 }
 
 type ObjectWriter interface {

@@ -86,6 +86,15 @@ describe('AEP proxy', () => {
       .set('x-openchoreo-token', 'user-token');
     expect(rejected.status).toBe(404);
   });
+  it('routes audit status to the read API without query parameters', async () => {
+    await request(app)
+      .get('/v1/organizations/acme/audit/status?url=http://evil')
+      .set('x-openchoreo-token', 'user-token');
+    expect(upstream).toHaveBeenLastCalledWith(
+      'http://read/v1/organizations/acme/audit/status',
+      expect.anything(),
+    );
+  });
   it('routes alerts to the read API with only the status filter', async () => {
     await request(app)
       .get('/v1/organizations/acme/alerts?status=firing&url=http://evil')

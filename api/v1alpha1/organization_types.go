@@ -153,6 +153,8 @@ type OrganizationSpec struct {
 	GitOps   *GitOpsSpec   `json:"gitops,omitempty"`
 	// ITSM, when set, makes the operator run the organization's ITSM bridge.
 	ITSM *ITSMSpec `json:"itsm,omitempty"`
+	// Audit, when set, delivers the organization's audit stream to its SIEM.
+	Audit *AuditSpec `json:"audit,omitempty"`
 	// Compliance, when set, makes the operator run vulnerability and CIS
 	// scanners in the configured tiers.
 	Compliance *ComplianceSpec `json:"compliance,omitempty"`

@@ -1,0 +1,25 @@
+{
+  "policy": {
+    "_meta": {"description": "AEP audit: 30 days hot, then warm, deleted after 400 days. Adjust min_age of delete to the retention your policy requires."},
+    "phases": {
+      "hot": {
+        "actions": {
+          "rollover": {"max_primary_shard_size": "50gb", "max_age": "30d"},
+          "set_priority": {"priority": 100}
+        }
+      },
+      "warm": {
+        "min_age": "30d",
+        "actions": {
+          "forcemerge": {"max_num_segments": 1},
+          "readonly": {},
+          "set_priority": {"priority": 50}
+        }
+      },
+      "delete": {
+        "min_age": "400d",
+        "actions": {"delete": {}}
+      }
+    }
+  }
+}
