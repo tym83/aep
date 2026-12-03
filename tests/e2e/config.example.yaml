@@ -139,6 +139,29 @@ organizations:
 #   namespaces:                   # optional per-organization overrides
 #     acme: itsm-acme
 
+# Compliance journey (tests/e2e/compliance_test.go). The Organization needs
+# spec.compliance with trivy and cis enabled for nonprod. The tier admin
+# kubeconfig is read in-process from managementKubeconfig unless
+# tierKubeconfig is set. Fixtures live in a namespace of their own.
+# compliance:
+#   organization: acme
+#   vulnerableImage: docker.io/library/alpine:3.14.0   # default
+#   expectedVulnerability: CVE-2021-36159               # default for the default image
+#   requester: developer                                # default
+#   approver: approver                                  # default
+#   exceptionSeconds: 300                               # exception lifetime
+#   scanTimeoutSeconds: 1800                            # waits for scans and expiry
+
+# Optional on-call delivery journey (docs/alerting.md). Deploys recording
+# PagerDuty and JSM mocks in its own namespace, sets spec.alerting on the
+# organization (restored afterwards) and checks one incident opened and
+# closed per vendor with the same dedup key, retries after 429/5xx and
+# delivery without an RCA agent. It also runs with these defaults when
+# -run names TestAlerting.
+# alerting:
+#   organization: acme            # default: the first organization above
+#   mockImage: python:3.13-alpine # any image with python3
+
 # Per-organization SIEM delivery journey (TestAuditSIEM). It runs whenever
 # managementKubeconfig is set: it deploys a TLS syslog (CEF) receiver and an
 # Elasticsearch-compatible bulk receiver in a namespace of its own, points the

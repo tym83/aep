@@ -127,6 +127,15 @@ exposing credentials in application configuration. No Secret resources are read.
 No pagination in this minimal contract; the service must return the complete
 organization result. Large installations should extend both sides together.
 
+### GET /v1/organizations/{org}/alerts
+
+Returns the organization's on-call delivery state for every member: the
+`AlertingReady` and `AlertDeliveryHealthy` conditions, the health of each
+destination and the 200 most recent incidents. `?status=firing|resolved`
+filters incidents. A read model older than three minutes is `stale: true` and
+every destination is `unknown`. The portal shows it at `/aep/alerts`; see
+[on-call alert delivery](alerting.md).
+
 ### GET /v1/organizations/{org}/compliance
 
 Requires developer, platform, admin or auditor of that organization. Approver
@@ -159,9 +168,52 @@ and `stale` is true. Snapshots older than six minutes are stale. The operator
 refreshes them every five minutes; the read API never contacts tier clusters.
 Counts are per-policy result counts. At most 50 unique failing resource/rule
 entries are returned in deterministic policy/resource order. Empty results do
-not assert compliance. The portal Compliance page at `/aep/compliance` displays
-per-tier cards, stale/unknown status, counts and failing resources, and refreshes
-every minute. Switching organization cancels display of the previous response.
+not assert compliance. The portal Compliance page at `/aep/compliance` has the
+tabs Policies, CIS, Vulnerabilities and Configuration; it displays per-tier
+cards, stale/unknown status, coverage, counts, failing resources and findings,
+and refreshes every minute. Switching organization cancels display of the previous response.
+
+Each item also carries `scan` and `scanStale`: the Trivy and CIS summary of
+the tier described in [compliance](compliance.md#stored-results) (state,
+coverage, scanner version, database source, report times, counts by severity,
+CIS totals, the active and last five runs, current policy exceptions). `scan`
+is `null` before the first collection; summaries older than 12 minutes are
+stale. A missing or stale summary is unknown, not clean. A summary with a
+foreign owner, another tier or an unknown schema version returns 503.
+
+### GET /v1/organizations/{org}/compliance/findings
+
+Same access rules as `/compliance`. Query: `tier` (`nonprod` or `prod`, both
+tiers of the profile when omitted), `kind` (`vulnerability` or
+`configuration`), `severity` (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `UNKNOWN`),
+`namespace`, `limit` (1..200, default 50) and `cursor` (the `nextCursor` of the
+previous page). Findings are ordered by tier, then most severe first.
+
+```json
+{
+  "organization": "acme",
+  "items": [{
+    "tier": "nonprod", "kind": "vulnerability", "severity": "CRITICAL",
+    "id": "CVE-2021-36159", "namespace": "shop", "workload": "ReplicaSet/web",
+    "container": "web", "image": "docker.io/library/alpine:3.14.0",
+    "digest": "sha256:...", "package": "apk-tools",
+    "installedVersion": "2.12.5-r1", "fixedVersion": "2.12.6-r0"
+  }],
+  "total": 1, "nextCursor": "", "stale": false, "truncated": false, "configured": true
+}
+```
+
+`stale` is true when a tier has no summary or an old one; `truncated` when the
+operator stored only the most severe 2000 findings of a tier. Pages written by
+another collection than the summary return 503 until the next read.
+
+### GET /v1/organizations/{org}/compliance/runs/{id}
+
+Same access rules. Returns one stored CIS run as `{"organization": ..., "run":
+{...}}`: benchmark, kube-bench version, state, start and completion time,
+per-node state, per-section counts with `not-assessed` reasons, and controls
+with remediation. Run ids come from the summary (`<tier>-cis-<time>`); an
+unknown or malformed id returns 404.
 
 Snapshots are read from `--namespace` (default `aep-system`), which must match
 the operator namespace. The `charts/aep-read-api` chart configures this through

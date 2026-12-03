@@ -11,6 +11,15 @@ spec:
         any:
           - resources:
               kinds: [Pod]
+      # kube-bench reads node files through read-only host mounts; the
+      # aep-scanner-workloads admission guard restricts these pods.
+      exclude:
+        any:
+          - resources:
+              namespaces: [{{ .Values.scanner.namespace | quote }}]
+              selector:
+                matchLabels:
+                  aep.aenix.io/scanner: kube-bench
       validate:
         message: Host namespaces and hostPath volumes are forbidden.
         pattern:

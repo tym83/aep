@@ -1,0 +1,57 @@
+# The operator installs this chart for every Organization with spec.alerting
+# (docs/alerting.md) and derives config; installing it by hand works the same.
+image:
+  repository: ghcr.io/tym83/aep-alert-notifier
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+config:
+  organization: ""
+  # Secret in the release namespace with keys token and hmac (at least 32
+  # bytes each; token-previous and hmac-previous during a rotation).
+  ingestSecret: alert-notifier-ingest
+  # [{name, type: pagerduty|jsm, secret, region: us|eu, endpoint}]; the
+  # Secret holds routing-key (PagerDuty) or api-key (JSM).
+  destinations: []
+  # Organization.spec.alerting.routes; empty sends everything everywhere.
+  routes: []
+  rca:
+    enabled: false
+    url: ""
+  # Service accounts that post with a projected token, e.g. the platform
+  # alert router: system:serviceaccount:aep-system:aep-mcp-alert-router.
+  trustedServiceAccounts: []
+  tokenAudience: aep-alert-notifier
+  viewConfigMap: alert-notifier-view
+# The read API's ServiceAccount may read the read model ConfigMap.
+readApi:
+  namespace: ""
+  serviceAccount: ""
+# Existing TLS Secret (tls.crt, tls.key) for HTTPS; clientCASecret (ca.crt)
+# additionally accepts client certificates from that CA (mTLS).
+tls:
+  secret: ""
+  clientCASecret: ""
+# Restricts ingest to the listed NetworkPolicy peers; the read API needs no
+# network access because it reads the read model through the API server.
+networkPolicy:
+  enabled: false
+  from: []
+# Exposes the ingest to Alertmanagers outside the cluster.
+ingress:
+  enabled: false
+  host: ""
+  className: ""
+  tlsSecret: ""
+  annotations: {}
+resources:
+  requests: {cpu: 20m, memory: 48Mi}
+  limits: {memory: 192Mi}
+
+# Mirror prefix; upstream registry hosts are retained as path components.
+global:
+  aepVersion: ""
+  aepDigests: {}
+  imageRegistry: ""
+  # Secrets to pull AEP images from a private registry mirror.
+  imagePullSecrets: []

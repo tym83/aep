@@ -90,6 +90,16 @@ type Options struct {
 	// AuditCASecret is the forwarder's serving certificate Secret in
 	// AuditNamespace whose ca.crt API servers trust; default aep-audit-tls.
 	AuditCASecret string
+	// AlertingChartName, AlertingChartVersion and AlertingChartSource*
+	// select the aep-alert-notifier chart of spec.alerting.
+	AlertingChartName, AlertingChartVersion                                        string
+	AlertingChartSourceKind, AlertingChartSourceName, AlertingChartSourceNamespace string
+	// AlertingReadAPIServiceAccount (namespace/name) may read each
+	// notifier's read model.
+	AlertingReadAPIServiceAccount string
+	// AlertingTrustedServiceAccounts may post to every notifier with a
+	// projected token (the platform alert router).
+	AlertingTrustedServiceAccounts []string
 }
 type Reconciler struct {
 	client.Client
@@ -127,9 +137,13 @@ type session struct {
 	sreAgentMessage, sreAgentOKReason string
 	// auditMessages are the success messages of the audit conditions.
 	auditMessages map[string]string
+	// complianceMessage and complianceOKReason are the
+	// ComplianceScanningReady message and reason after a successful step.
+	complianceMessage, complianceOKReason string
+	alertingState                         alertingState
 }
 
-var conditionTypes = []string{"TenantsReady", ComponentAccessCondition, "ClustersReady", "NetworkPathsReady", "DataPlanesConnected", "PoliciesReady", "OpenChoreoNamespaceReady", "BridgesReady", AICondition, "AccessReady", KeycloakClientsCondition, "SecretStoreReady", "VCSReady", GitOpsCondition, ProjectBindingsCondition, "ArgoCDReady", ITSMCondition, SREAgentCondition, AuditDestinationsCondition, AuditSourcesCondition, AuditDeliveryCondition}
+var conditionTypes = []string{"TenantsReady", ComponentAccessCondition, "ClustersReady", "NetworkPathsReady", "DataPlanesConnected", "PoliciesReady", "OpenChoreoNamespaceReady", "BridgesReady", AICondition, "AccessReady", KeycloakClientsCondition, "SecretStoreReady", "VCSReady", GitOpsCondition, ProjectBindingsCondition, "ArgoCDReady", ITSMCondition, SREAgentCondition, AlertingCondition, AlertDeliveryCondition, ComplianceCondition, AuditDestinationsCondition, AuditSourcesCondition, AuditDeliveryCondition}
 
 func retryLimiter() workqueue.TypedRateLimiter[ctrl.Request] {
 	return workqueue.NewTypedItemExponentialFailureRateLimiter[ctrl.Request](5*time.Millisecond, 2*time.Minute)
@@ -239,6 +253,11 @@ func (s *session) steps() []reconcileStep {
 		{name: AuditDestinationsCondition, run: s.auditDestinations, message: s.auditStepMessage(AuditDestinationsCondition), okReason: s.auditStepReason, reason: auditReason},
 		{name: AuditSourcesCondition, run: s.auditSources, message: s.auditStepMessage(AuditSourcesCondition), okReason: s.auditStepReason, reason: auditReason},
 		{name: AuditDeliveryCondition, run: s.auditDelivery, message: s.auditStepMessage(AuditDeliveryCondition), okReason: s.auditStepReason, reason: auditReason},
+		// Paging never waits for the SRE agent; RCA is an optional consumer.
+		{name: AlertingCondition, run: s.alerting, message: s.alertingStepMessage, okReason: s.alertingStepReason, reason: alertingReason},
+		{name: AlertDeliveryCondition, run: s.alertDelivery, message: s.alertDeliveryStepMessage, okReason: s.alertDeliveryStepReason, reason: alertingReason},
+		// Scanners depend on the baseline bundle that admits their namespace.
+		{name: ComplianceCondition, run: s.complianceScanning, message: s.complianceStepMessage, okReason: s.complianceStepReason, reason: complianceReason},
 	}
 }
 
@@ -321,7 +340,7 @@ func organizationStepPolicy(o *api.Organization, steps []reconcileStep) []reconc
 			// Audit delivery depends on external SIEMs and sources; it is
 			// reported, not a reason to hold the Organization.
 			out[i].nonBlocking = true
-		case ITSMCondition, SREAgentCondition:
+		case ITSMCondition, SREAgentCondition, AlertingCondition, AlertDeliveryCondition, ComplianceCondition:
 			// Like the organization repository, the bridge is one
 			// integration: an install in progress or a failing release does
 			// not hold the Organization.

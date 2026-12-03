@@ -11,12 +11,19 @@ import {
   TextField,
   MenuItem,
   Typography,
+  Tabs,
+  Tab,
 } from '@material-ui/core';
 import {
   aepApiRef,
   AIItem,
   AIResource,
   ComplianceTier,
+  CISRun,
+  Coverage,
+  Finding,
+  FindingsPage,
+  SeverityCounts,
   Change,
   Cost,
   ChangeInput,
@@ -583,16 +590,382 @@ export function ComplianceSummary({ tier }: { tier: ComplianceTier }) {
   );
 }
 
+const severityKeys = ['critical', 'high', 'medium', 'low', 'unknown'] as const;
+
+function coverageText(c: Coverage) {
+  return `${c.assessed} of ${c.expected}`;
+}
+
+// ScanFreshness states when the scan summary was collected. A missing or
+// stale summary is unknown, never a clean result.
+export function ScanFreshness({ tier }: { tier: ComplianceTier }) {
+  if (!tier.scan)
+    return (
+      <Typography role="status" color="error">
+        No scan summary for {tier.tier} yet — scan results are unknown.
+      </Typography>
+    );
+  return (
+    <>
+      {tier.scanStale && (
+        <Typography role="status" color="error">
+          The {tier.tier} scan summary is stale — scan results are unknown.
+        </Typography>
+      )}
+      <p>Collected: {tier.scan.collectedAt}</p>
+    </>
+  );
+}
+
+function SeverityTable({
+  caption,
+  counts,
+}: {
+  caption: string;
+  counts: SeverityCounts;
+}) {
+  return (
+    <table>
+      <caption>{caption}</caption>
+      <thead>
+        <tr>
+          {severityKeys.map(k => (
+            <th key={k}>{k[0].toUpperCase() + k.slice(1)}</th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          {severityKeys.map(k => (
+            <td key={k}>{counts[k]}</td>
+          ))}
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
+export function CISSummary({
+  tier,
+  onOpenRun,
+}: {
+  tier: ComplianceTier;
+  onOpenRun: (id: string) => void;
+}) {
+  const cis = tier.scan?.cis;
+  return (
+    <InfoCard title={`${tier.tier} CIS benchmark`}>
+      <ScanFreshness tier={tier} />
+      {cis && cis.state === 'NotConfigured' && (
+        <p>CIS scanning is not enabled for this tier.</p>
+      )}
+      {cis && cis.state !== 'NotConfigured' && (
+        <>
+          <p>
+            Benchmark {cis.benchmark || 'unknown'}, state {cis.state}
+            {cis.reason ? `: ${cis.reason}` : ''}. Nodes assessed:{' '}
+            {coverageText(cis.coverage)}.
+          </p>
+          {cis.active && (
+            <p role="status">
+              Run {cis.active.id} in progress on {cis.active.nodes.length}{' '}
+              nodes.
+            </p>
+          )}
+          {cis.runs.length === 0 ? (
+            <p>Waiting for the first CIS run.</p>
+          ) : (
+            <table>
+              <caption>CIS runs</caption>
+              <thead>
+                <tr>
+                  <th>Run</th>
+                  <th>State</th>
+                  <th>Completed</th>
+                  <th>Pass</th>
+                  <th>Fail</th>
+                  <th>Warn</th>
+                  <th>Not assessed</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cis.runs.map(r => (
+                  <tr key={r.id}>
+                    <th scope="row">
+                      <Button size="small" onClick={() => onOpenRun(r.id)}>
+                        {r.id}
+                      </Button>
+                    </th>
+                    <td>{r.state}</td>
+                    <td>{r.completedAt}</td>
+                    <td>{r.totals.pass}</td>
+                    <td>{r.totals.fail}</td>
+                    <td>{r.totals.warn}</td>
+                    <td>{r.totals.notAssessed}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </>
+      )}
+    </InfoCard>
+  );
+}
+
+export function CISRunDetails({ run }: { run: CISRun }) {
+  return (
+    <InfoCard title={`CIS run ${run.id}`}>
+      <p>
+        {run.benchmark}, kube-bench {run.scannerVersion}, {run.state},{' '}
+        {run.startedAt} – {run.completedAt}
+      </p>
+      <table>
+        <caption>Sections</caption>
+        <thead>
+          <tr>
+            <th>Section</th>
+            <th>Pass</th>
+            <th>Fail</th>
+            <th>Warn</th>
+            <th>Not assessed</th>
+          </tr>
+        </thead>
+        <tbody>
+          {run.sections.map(sec => (
+            <tr key={sec.id}>
+              <th scope="row">
+                {sec.id} {sec.text}
+                {sec.state === 'not-assessed' && (
+                  <div>Not assessed: {sec.reason}</div>
+                )}
+              </th>
+              <td>{sec.counts.pass}</td>
+              <td>{sec.counts.fail}</td>
+              <td>{sec.counts.warn}</td>
+              <td>{sec.counts.notAssessed}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <h3>Failed and warning controls</h3>
+      {run.controlsTruncated && <p>Showing a bounded set of controls.</p>}
+      <ul>
+        {run.controls
+          .filter(c => c.status === 'FAIL' || c.status === 'WARN')
+          .map(c => (
+            <li key={c.id}>
+              {c.id} {c.status}: {c.text}
+            </li>
+          ))}
+      </ul>
+      <h3>Nodes</h3>
+      <ul>
+        {run.nodes.map(n => (
+          <li key={n.name}>
+            {n.name}: {n.state}
+            {n.message ? ` (${n.message})` : ''}
+          </li>
+        ))}
+      </ul>
+    </InfoCard>
+  );
+}
+
+export function ScanSummaryCard({
+  tier,
+  kind,
+}: {
+  tier: ComplianceTier;
+  kind: 'vulnerability' | 'configuration';
+}) {
+  const trivy = tier.scan?.trivy;
+  return (
+    <InfoCard
+      title={`${tier.tier} ${
+        kind === 'vulnerability' ? 'vulnerabilities' : 'configuration'
+      }`}
+    >
+      <ScanFreshness tier={tier} />
+      {trivy && trivy.state === 'NotConfigured' && (
+        <p>Trivy scanning is not enabled for this tier.</p>
+      )}
+      {trivy && trivy.state !== 'NotConfigured' && (
+        <>
+          <p>
+            State {trivy.state}
+            {trivy.reason ? `: ${trivy.reason}` : ''}. Workloads scanned:{' '}
+            {coverageText(trivy.coverage)}. Scanner{' '}
+            {trivy.scannerVersion || 'unknown'}, database{' '}
+            {trivy.dbRepository || 'default'}; newest report{' '}
+            {trivy.newestReport || 'none'}, oldest{' '}
+            {trivy.oldestReport || 'none'}.
+          </p>
+          <SeverityTable
+            caption={
+              kind === 'vulnerability'
+                ? `Vulnerabilities in ${trivy.images} images`
+                : 'Failed configuration checks'
+            }
+            counts={
+              kind === 'vulnerability'
+                ? trivy.vulnerabilities
+                : trivy.configuration
+            }
+          />
+        </>
+      )}
+    </InfoCard>
+  );
+}
+
+export function FindingsTable({
+  page,
+  kind,
+}: {
+  page: FindingsPage;
+  kind: 'vulnerability' | 'configuration';
+}) {
+  return (
+    <>
+      {page.stale && (
+        <Typography role="status" color="error">
+          Findings come from a stale or missing summary and may be incomplete.
+        </Typography>
+      )}
+      {page.truncated && (
+        <p>Only the most severe findings are stored for each tier.</p>
+      )}
+      <table aria-label={`${kind} findings`}>
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>ID</th>
+            <th>Workload</th>
+            {kind === 'vulnerability' ? (
+              <>
+                <th>Package</th>
+                <th>Installed</th>
+                <th>Fixed in</th>
+                <th>Image</th>
+              </>
+            ) : (
+              <th>Check</th>
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {page.items.map((f: Finding) => (
+            <tr
+              key={`${f.tier}/${f.namespace}/${f.workload}/${f.id}/${f.package}/${f.digest}`}
+            >
+              <td>{f.severity}</td>
+              <td>{f.id}</td>
+              <td>
+                {f.tier} {f.namespace}/{f.workload}
+                {f.container ? ` (${f.container})` : ''}
+              </td>
+              {kind === 'vulnerability' ? (
+                <>
+                  <td>{f.package}</td>
+                  <td>{f.installedVersion}</td>
+                  <td>{f.fixedVersion || 'no fix'}</td>
+                  <td>{f.digest ? `${f.image}@${f.digest}` : f.image}</td>
+                </>
+              ) : (
+                <td>{f.title}</td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p>
+        {page.items.length} of {page.total} findings shown.
+      </p>
+    </>
+  );
+}
+
+function FindingsView({
+  org,
+  kind,
+}: {
+  org: string;
+  kind: 'vulnerability' | 'configuration';
+}) {
+  const api = useApi(aepApiRef);
+  const [severity, setSeverity] = useState('');
+  const [cursor, setCursor] = useState('');
+  const [page, setPage] = useState<FindingsPage>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    setError('');
+    if (!org)
+      return () => {
+        active = false;
+      };
+    api
+      .findings(org, { kind, severity, cursor })
+      .then(p => active && setPage(p))
+      .catch(e => {
+        if (active) {
+          setPage(undefined);
+          setError(e.message);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, org, kind, severity, cursor]);
+  return (
+    <section>
+      <TextField
+        select
+        label="Severity"
+        value={severity}
+        onChange={e => {
+          setSeverity(e.target.value);
+          setCursor('');
+        }}
+      >
+        <MenuItem value="">All</MenuItem>
+        {severityKeys.map(k => (
+          <MenuItem key={k} value={k.toUpperCase()}>
+            {k}
+          </MenuItem>
+        ))}
+      </TextField>
+      <ErrorMessage error={error} />
+      {page && <FindingsTable page={page} kind={kind} />}
+      {cursor && <Button onClick={() => setCursor('')}>First page</Button>}
+      {page?.nextCursor && (
+        <Button onClick={() => setCursor(page.nextCursor)}>Next page</Button>
+      )}
+    </section>
+  );
+}
+
+const complianceTabs = [
+  'Policies',
+  'CIS',
+  'Vulnerabilities',
+  'Configuration',
+] as const;
+
 export function CompliancePage() {
   const api = useApi(aepApiRef);
   const ctx = useSession();
   const [items, setItems] = useState<ComplianceTier[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [tab, setTab] = useState(0);
+  const [run, setRun] = useState<CISRun>();
   useEffect(() => {
     let active = true;
     setItems([]);
     setError('');
+    setRun(undefined);
     if (!ctx.org)
       return () => {
         active = false;
@@ -624,6 +997,11 @@ export function CompliancePage() {
       clearInterval(timer);
     };
   }, [api, ctx.org]);
+  const openRun = (id: string) =>
+    api
+      .complianceRun(ctx.org, id)
+      .then(r => setRun(r.run))
+      .catch(e => setError(e.message));
   return (
     <Page themeId="tool">
       <Header title="Compliance" />
@@ -631,9 +1009,45 @@ export function CompliancePage() {
         <OrgSelect session={ctx.session} org={ctx.org} onChange={ctx.setOrg} />
         <ErrorMessage error={ctx.error || error} />
         {loading && <p role="status">Loading compliance reports…</p>}
-        {items.map(tier => (
-          <ComplianceSummary key={tier.tier} tier={tier} />
-        ))}
+        <Tabs value={tab} onChange={(_, v) => setTab(v)}>
+          {complianceTabs.map(t => (
+            <Tab key={t} label={t} />
+          ))}
+        </Tabs>
+        {tab === 0 &&
+          items.map(tier => <ComplianceSummary key={tier.tier} tier={tier} />)}
+        {tab === 1 && (
+          <>
+            {items.map(tier => (
+              <CISSummary key={tier.tier} tier={tier} onOpenRun={openRun} />
+            ))}
+            {run && <CISRunDetails run={run} />}
+          </>
+        )}
+        {tab === 2 && (
+          <>
+            {items.map(tier => (
+              <ScanSummaryCard
+                key={tier.tier}
+                tier={tier}
+                kind="vulnerability"
+              />
+            ))}
+            <FindingsView org={ctx.org} kind="vulnerability" />
+          </>
+        )}
+        {tab === 3 && (
+          <>
+            {items.map(tier => (
+              <ScanSummaryCard
+                key={tier.tier}
+                tier={tier}
+                kind="configuration"
+              />
+            ))}
+            <FindingsView org={ctx.org} kind="configuration" />
+          </>
+        )}
       </Content>
     </Page>
   );

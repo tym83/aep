@@ -18,6 +18,7 @@ const changes = createRouteRef();
 const compliance = createRouteRef();
 const costs = createRouteRef();
 const auditRoute = createRouteRef();
+const alerts = createRouteRef();
 export default createFrontendPlugin({
   pluginId: 'aep',
   extensions: [
@@ -109,6 +110,18 @@ export default createFrontendPlugin({
         routeRef: auditRoute,
         loader: () =>
           import('./audit').then(m => compatWrapper(<m.AuditPage />)),
+      },
+    }),
+    PageBlueprint.make({
+      name: 'alerts',
+      params: {
+        path: '/aep/alerts',
+        title: 'Alerts',
+        icon: <AssignmentIcon />,
+        noHeader: true,
+        routeRef: alerts,
+        loader: () =>
+          import('./alerts').then(m => compatWrapper(<m.AlertsPage />)),
       },
     }),
     PageBlueprint.make({

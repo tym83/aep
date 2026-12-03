@@ -182,6 +182,26 @@ The vendor public key for releases of this repository is
 sign own images and chart digests with the matching private key; obtain the
 key through a channel you trust before passing it as `--key` or `--trust-key`.
 
+## Trivy vulnerability database
+
+Compliance scanning (see [compliance](compliance.md)) needs the Trivy
+vulnerability database, which is published daily as OCI artifacts and is not
+part of an immutable release. Copy it into the mirror on a schedule, for example
+daily, from a connected host:
+
+```sh
+oras copy mirror.gcr.io/aquasec/trivy-db:2 MIRROR/mirror.gcr.io/aquasec/trivy-db:2
+oras copy mirror.gcr.io/aquasec/trivy-java-db:1 MIRROR/mirror.gcr.io/aquasec/trivy-java-db:1
+```
+
+`crane copy` works the same way. In a fully disconnected installation transfer
+the artifacts with `oras pull` and `oras push` through the same media as the
+release. With `--image-registry-mirror` set, the operator configures Trivy to
+use these repositories and to scan offline; per-tier `dbRepository` and
+`javaDBRepository` override them. If the database is not refreshed, scans keep
+working against the old database, and the portal shows report times so that the
+age of the results stays visible.
+
 ## Fully disconnected transfer
 
 On the connected machine:

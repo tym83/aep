@@ -15,6 +15,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -161,5 +162,49 @@ func TestNamespaceOwnership(t *testing.T) {
 		if w.Code != 403 {
 			t.Fatal(w.Code)
 		}
+	}
+}
+
+func TestOrganizationsWithAlertingGoToTheirNotifier(t *testing.T) {
+	var paths, auth []string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths, auth = append(paths, r.URL.Path), append(auth, r.Header.Get("Authorization"))
+		w.WriteHeader(202)
+	}))
+	defer up.Close()
+	org := func(name, uid string, alerting bool) *unstructured.Unstructured {
+		o := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "aep.aenix.io/v1alpha1", "kind": "Organization", "metadata": map[string]any{"name": name, "uid": uid}, "spec": map[string]any{}}}
+		if alerting {
+			o.Object["spec"].(map[string]any)["alerting"] = map[string]any{"destinations": []any{}}
+		}
+		return o
+	}
+	ns := func(name, uid string) *unstructured.Unstructured {
+		return &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{"name": name, "labels": map[string]any{"openchoreo.dev/control-plane": "true", "aep.aenix.io/organization": uid}}}}
+	}
+	c := fake.NewSimpleDynamicClient(runtime.NewScheme(), org("acme", "u1", true), ns("acme", "u1"), org("globex", "u2", false), ns("globex", "u2"))
+	r, err := New(c, up.URL+"/agent/{org}", testSecret, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := t.TempDir() + "/token"
+	if err = os.WriteFile(token, []byte("projected.sa.token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = r.WithNotifier(up.URL+"/notifier/{org}", token); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{payload, strings.Replace(payload, "acme", "globex", 1)} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, signed(body))
+		if w.Code != 202 {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	if paths[0] != "/notifier/acme"+Path || auth[0] != "Bearer projected.sa.token" || paths[1] != "/agent/globex"+Path || auth[1] != "" {
+		t.Fatal(paths, auth)
+	}
+	if r.WithNotifier("http://notifier", token) == nil {
+		t.Fatal("template without {org} accepted")
 	}
 }

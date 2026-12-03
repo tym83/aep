@@ -13,3 +13,11 @@ registryPull:
   organizationNamespace: ""
 # Set by the operator for an authenticated registry mirror (aep-mirror-pull).
 mirrorPullSecret: ""
+# Compliance scanning (docs/compliance.md). kube-bench pods in this namespace
+# get a narrow exemption from the host-access rule; a native admission guard
+# lets only Jobs of the operator identity create them, with read-only mounts
+# of the listed host paths.
+scanner:
+  namespace: aep-scanning
+  operatorUsername: system:serviceaccount:aep-system:aep-operator
+  hostPaths: [/var/lib/kubelet, /etc/kubernetes, /etc/systemd, /lib/systemd, /usr/bin, /etc/cni/net.d, /opt/cni/bin]

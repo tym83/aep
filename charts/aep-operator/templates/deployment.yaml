@@ -118,6 +118,19 @@ spec:
             {{- with $itsm.aepAudience }}
             - {{ printf "--itsm-aep-audience=%s" . | quote }}
             {{- end }}
+            {{- $alerting := .Values.alerting | default dict }}
+            {{- $alertingChart := $alerting.chart | default dict }}
+            {{- $alertingSource := $alertingChart.sourceRef | default (dict "kind" "HelmRepository" "name" "aep" "namespace" "aep-gitops") }}
+            - {{ printf "--alerting-chart-name=%s" ($alertingChart.name | default "aep-alert-notifier") | quote }}
+            - {{ printf "--alerting-chart-version=%s" ($alertingChart.version | default .Chart.Version) | quote }}
+            - {{ printf "--alerting-chart-source=%s/%s/%s" $alertingSource.kind $alertingSource.namespace $alertingSource.name | quote }}
+            - {{ printf "--alerting-read-api-service-account=%s" (hasKey $alerting "readApiServiceAccount" | ternary $alerting.readApiServiceAccount "aep-system/aep-read-api") | quote }}
+            {{- if and (ne $alerting.trustAlertRouter false) $ca.mcpRelease }}
+            - {{ printf "--alerting-trusted-service-account=system:serviceaccount:%s:%s-alert-router" $ca.mcpNamespace $ca.mcpRelease | quote }}
+            {{- end }}
+            {{- range $alerting.trustedServiceAccounts }}
+            - {{ printf "--alerting-trusted-service-account=%s" . | quote }}
+            {{- end }}
             - {{ printf "--keycloak-enabled=%t" .Values.keycloak.enabled | quote }}
             {{- /* The issuer also configures tenant Argo CD sign-in, without group management. */}}
             {{- with .Values.keycloak.url }}

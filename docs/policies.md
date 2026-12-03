@@ -140,14 +140,14 @@ according to their own rules and mode.
 Pinned upstream: [Kyverno chart 3.9.2 / Kyverno 1.19.2](https://github.com/kyverno/kyverno/blob/release-1.19/charts/kyverno/Chart.yaml).
 It supports the requested `kyverno.io` ClusterPolicy rules. Do not upgrade to a
 version that removes legacy policy execution without migrating and testing them.
-The bundle chart version is `0.1.8`, the operator's `PolicyBundleVersion`;
+The bundle chart version is `0.1.9`, the operator's `PolicyBundleVersion`;
 the chart versions under `policies/` and that constant change together.
 
 ```sh
 make policies-package
 # Publication is a release-engineering action; development does not push artifacts.
 for bundle in baseline nonprod prod; do
-  helm push dist/policies/app-cluster-$bundle-0.1.8.tgz oci://REGISTRY/aep/policies
+  helm push dist/policies/app-cluster-$bundle-0.1.9.tgz oci://REGISTRY/aep/policies
 done
 ```
 
@@ -190,13 +190,21 @@ operator errors, especially during management/tier API outages. Invalid legacy
 expiry annotations are left for administrator review rather than guessed.
 
 No user-facing admin role receives exception-writing rights from these charts;
-Kyverno admin-role aggregation is disabled. Provision and bind the dedicated
-executor only to a trusted approval integration. The existing change service
-still has no `policy-exception` execution handler: the annotation is an audit
-reference, not proof that a ChangeRequest was approved. Until that integration
-exists, a platform-controlled executor must verify approval before creating an
-exception. Do not delegate its token to organization users. Cluster-admins remain
-part of the platform trust boundary and can change admission configuration.
+Kyverno admin-role aggregation is disabled. The baseline chart creates the
+`policy-exception-manager` ServiceAccount in `aep-system` without a mounted
+token and binds it to a Role that can manage PolicyExceptions only in that
+namespace. The operator alone requests short-lived tokens for it, and only to
+execute approved `policy-exception` ChangeRequests: it verifies that the change
+is validated, approved and in phase `Applying`, creates an exception scoped to
+the requested policy, rules, namespace and workloads, and records a receipt on
+the ChangeRequest. Broad requests are rejected when the change is submitted.
+See [compliance](compliance.md#policy-exceptions) for the request format. Do not
+delegate the executor token to organization users. Cluster-admins remain part
+of the platform trust boundary and can change admission configuration.
+
+The baseline also contains the narrow admission exemption for kube-bench pods
+in `aep-scanning`, guarded by the ValidatingAdmissionPolicy
+`aep-scanner-workloads`; see [compliance](compliance.md#kube-bench).
 
 ## Compliance snapshots
 

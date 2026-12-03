@@ -27,6 +27,7 @@ spec:
             {{- with .Values.auditNamespace }}
             - {{ printf "--audit-namespace=%s" . | quote }}
             {{- end }}
+            - {{ printf "--alerting-namespace-template=%s" (.Values.alertingNamespaceTemplate | default "aep-{org}") | quote }}
             - {{ printf "--issuer=%s" (required "oidc.issuer is required" .Values.oidc.issuer) | quote }}
             - {{ printf "--audience=%s" (required "oidc.audience is required" .Values.oidc.audience) | quote }}
             - {{ printf "--jwks-url=%s" .Values.oidc.jwksUrl | quote }}

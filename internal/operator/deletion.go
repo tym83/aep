@@ -61,6 +61,9 @@ func (s *session) delete(ctx context.Context) error {
 	if e := s.cleanupITSM(ctx); e != nil {
 		return e
 	}
+	if e := s.cleanupAlerting(ctx); e != nil {
+		return e
+	}
 	if e := s.cleanupAudit(ctx); e != nil {
 		return e
 	}

@@ -79,3 +79,37 @@ subjects:
   - kind: ServiceAccount
     name: aep-operator
     namespace: aep-system
+---
+# The approved change executor: the operator requests short-lived tokens of
+# this ServiceAccount (bootstrap contract) only to write exceptions of
+# approved policy-exception ChangeRequests. Nobody else is bound to it.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ index (splitList ":" .Values.exceptionUsername) 3 }}
+  namespace: aep-system
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: aep-policy-exception-manager
+  namespace: aep-system
+rules:
+  - apiGroups: [kyverno.io]
+    resources: [policyexceptions]
+    verbs: [get, list, create, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: aep-policy-exception-manager
+  namespace: aep-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: aep-policy-exception-manager
+subjects:
+  - kind: ServiceAccount
+    name: {{ index (splitList ":" .Values.exceptionUsername) 3 }}
+    namespace: aep-system

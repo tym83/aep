@@ -135,6 +135,24 @@ func parseFlags(fs *flag.FlagSet, args []string) (*operator.Reconciler, *setting
 	fs.StringVar(&o.AuditNamespace, "audit-namespace", operator.DefaultAuditNamespace, "Namespace of the shared audit forwarder: organization audit configurations, destination Secrets and status")
 	fs.StringVar(&o.AuditCASecret, "audit-ca-secret", operator.DefaultAuditCASecret, "Serving certificate Secret of the audit forwarder in the audit namespace; its ca.crt is trusted by control plane API servers")
 	fs.StringVar(&o.ITSMAEPAudience, "itsm-aep-audience", "", "Audience added to the aep-itsm-<org> client tokens: the change service's oidc.audience; empty adds none")
+	fs.StringVar(&o.AlertingChartName, "alerting-chart-name", operator.DefaultAlertNotifierChart, "Alert notifier chart name in the chart source")
+	fs.StringVar(&o.AlertingChartVersion, "alerting-chart-version", releaseChartVersion(version.Version), "Alert notifier chart version; empty follows the newest chart of the source")
+	fs.Func("alerting-chart-source", "Flux source of the alert notifier chart as kind/namespace/name, e.g. HelmRepository/aep-gitops/aep", func(v string) error {
+		parts := strings.Split(v, "/")
+		if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
+			return fmt.Errorf("alerting-chart-source must be kind/namespace/name")
+		}
+		o.AlertingChartSourceKind, o.AlertingChartSourceNamespace, o.AlertingChartSourceName = parts[0], parts[1], parts[2]
+		return nil
+	})
+	fs.StringVar(&o.AlertingReadAPIServiceAccount, "alerting-read-api-service-account", "aep-system/aep-read-api", "ServiceAccount (namespace/name) allowed to read each notifier's read model; empty grants none")
+	fs.Func("alerting-trusted-service-account", "ServiceAccount username allowed to post to every notifier with a projected token (repeatable), e.g. system:serviceaccount:aep-system:aep-mcp-alert-router", func(v string) error {
+		if !strings.HasPrefix(v, "system:serviceaccount:") || strings.Count(v, ":") != 3 {
+			return fmt.Errorf("alerting-trusted-service-account must be system:serviceaccount:<namespace>:<name>")
+		}
+		o.AlertingTrustedServiceAccounts = append(o.AlertingTrustedServiceAccounts, v)
+		return nil
+	})
 	fs.BoolVar(&o.RestoreVerification, "restore-verification", false, "Enable monthly same-namespace prod restore checks")
 	cli.logOpts.BindFlags(fs)
 	if e := fs.Parse(args); e != nil {

@@ -1,0 +1,227 @@
+{{- $org := required "config.organization is required" .Values.config.organization -}}
+{{- $ingest := required "config.ingestSecret is required" .Values.config.ingestSecret -}}
+{{- if not .Values.config.destinations }}{{ fail "config.destinations needs at least one destination" }}{{ end -}}
+{{- $name := "alert-notifier" -}}
+{{- $labels := dict "app.kubernetes.io/name" "aep-alert-notifier" "app.kubernetes.io/instance" .Release.Name -}}
+{{- $secrets := list $ingest -}}
+{{- range .Values.config.destinations }}
+{{- $secrets = append $secrets (required "every destination needs a secret" .secret) -}}
+{{- end }}
+{{- $config := deepCopy .Values.config }}
+{{- $_ := set $config "namespace" .Release.Namespace }}
+{{- $tls := .Values.tls | default dict }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels: {{ toJson $labels }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels: {{ toJson $labels }}
+data:
+  config.json: {{ $config | toJson | quote }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{ toJson $labels }}
+spec:
+  # State lives in the API server with optimistic concurrency; one replica
+  # keeps HMAC replay protection in one process.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {{ toJson $labels }}
+  template:
+    metadata:
+      labels: {{ toJson $labels }}
+      annotations:
+        checksum/config: {{ $config | toJson | sha256sum }}
+    spec:
+      serviceAccountName: {{ $name }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      {{- with ($.Values.global | default dict).imagePullSecrets }}
+      imagePullSecrets: {{ toJson . }}
+      {{- end }}
+      containers:
+        - name: notifier
+          image: {{ include "aep.mirror" (dict "root" . "ref" (include "aep.ownImage" (dict "root" . "image" .Values.image))) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --config=/etc/alert-notifier/config.json
+            - --listen=:8080
+            {{- if $tls.secret }}
+            - --tls-cert=/tls/tls.crt
+            - --tls-key=/tls/tls.key
+            {{- end }}
+            {{- if $tls.clientCASecret }}
+            {{- if not $tls.secret }}{{ fail "tls.clientCASecret requires tls.secret" }}{{ end }}
+            - --client-ca=/client-ca/ca.crt
+            {{- end }}
+          env:
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe:
+            httpGet: {path: /healthz, port: http, scheme: {{ ternary "HTTPS" "HTTP" (not (empty $tls.secret)) }}}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http, scheme: {{ ternary "HTTPS" "HTTP" (not (empty $tls.secret)) }}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {{ .Values.resources | toJson }}
+          volumeMounts:
+            - {name: config, mountPath: /etc/alert-notifier, readOnly: true}
+            {{- if $tls.secret }}
+            - {name: tls, mountPath: /tls, readOnly: true}
+            {{- end }}
+            {{- if $tls.clientCASecret }}
+            - {name: client-ca, mountPath: /client-ca, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: config
+          configMap: {name: {{ $name }}}
+        {{- if $tls.secret }}
+        - name: tls
+          secret: {secretName: {{ $tls.secret | quote }}}
+        {{- end }}
+        {{- if $tls.clientCASecret }}
+        - name: client-ca
+          secret: {secretName: {{ $tls.clientCASecret | quote }}}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{ toJson $labels }}
+spec:
+  selector: {{ toJson $labels }}
+  ports: [{name: http, port: 8080, targetPort: http}]
+---
+# Group records and the read model are ConfigMaps of this namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-state
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, create, update, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-state
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }}-state}
+subjects:
+  - {kind: ServiceAccount, name: {{ $name }}, namespace: {{ .Release.Namespace }}}
+---
+# Credentials are read at delivery time, so a rotation needs no restart.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-credentials
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: {{ $secrets | uniq | toJson }}
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-credentials
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }}-credentials}
+subjects:
+  - {kind: ServiceAccount, name: {{ $name }}, namespace: {{ .Release.Namespace }}}
+{{- if .Values.config.trustedServiceAccounts }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Release.Namespace }}-{{ $name }}-tokenreview
+rules:
+  - apiGroups: [authentication.k8s.io]
+    resources: [tokenreviews]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ .Release.Namespace }}-{{ $name }}-tokenreview
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ .Release.Namespace }}-{{ $name }}-tokenreview}
+subjects:
+  - {kind: ServiceAccount, name: {{ $name }}, namespace: {{ .Release.Namespace }}}
+{{- end }}
+{{- with .Values.readApi }}
+{{- if and .namespace .serviceAccount }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-view
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [{{ $.Values.config.viewConfigMap | default "alert-notifier-view" | quote }}]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-view
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }}-view}
+subjects:
+  - {kind: ServiceAccount, name: {{ .serviceAccount | quote }}, namespace: {{ .namespace | quote }}}
+{{- end }}
+{{- end }}
+{{- if .Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+spec:
+  podSelector:
+    matchLabels: {{ toJson $labels }}
+  policyTypes: [Ingress]
+  ingress:
+    - from: {{ toJson .Values.networkPolicy.from }}
+      ports: [{protocol: TCP, port: 8080}]
+{{- end }}
+{{- if .Values.ingress.enabled }}
+{{- $host := required "ingress.host is required when ingress is enabled" .Values.ingress.host }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}
+  {{- with .Values.ingress.annotations }}
+  annotations: {{ toJson . }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.ingress.tlsSecret }}
+  tls:
+    - hosts: [{{ $host | quote }}]
+      secretName: {{ . | quote }}
+  {{- end }}
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - {path: /v1/ingest, pathType: Prefix, backend: {service: {name: {{ $name }}, port: {number: 8080}}}}
+{{- end }}

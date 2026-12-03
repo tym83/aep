@@ -27,6 +27,8 @@ func run() error {
 	secretFile := flag.String("hmac-secret-file", "", "Shared HMAC secret file (at least 32 bytes; trailing whitespace trimmed)")
 	cert := flag.String("tls-cert", "", "Server certificate PEM")
 	key := flag.String("tls-key", "", "Server key PEM")
+	notifier := flag.String("notifier-url-template", "", "Per-organization alert notifier base URL, e.g. http://alert-notifier.aep-{org}.svc:8080; organizations with spec.alerting are routed there")
+	notifierToken := flag.String("notifier-token-file", "/var/run/secrets/aep-alert-notifier/token", "Projected ServiceAccount token presented to the notifiers")
 	flag.Parse()
 	if (*cert == "") != (*key == "") {
 		return fmt.Errorf("TLS certificate and key required together")
@@ -64,6 +66,11 @@ func run() error {
 	router, err := alertrouter.New(c, *template, secret, roots)
 	if err != nil {
 		return err
+	}
+	if *notifier != "" {
+		if err = router.WithNotifier(*notifier, *notifierToken); err != nil {
+			return err
+		}
 	}
 	server := &http.Server{Addr: *listen, Handler: router, TLSConfig: router.TLSConfig(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: 60 * time.Second}
 	if *cert != "" {

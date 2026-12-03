@@ -19,7 +19,10 @@ export function createRouter(options: {
     const read =
       req.method === 'GET' &&
       (/^\/v1\/me$/.test(req.path) ||
-        /^\/v1\/organizations\/[a-z0-9-]+\/(services|changes|compliance|costs)$/.test(
+        /^\/v1\/organizations\/[a-z0-9-]+\/(services|changes|compliance|compliance\/findings|costs|alerts|audit\/status)$/.test(
+          req.path,
+        ) ||
+        /^\/v1\/organizations\/[a-z0-9-]+\/compliance\/runs\/[a-z0-9-]+$/.test(
           req.path,
         ));
     const change =
@@ -76,7 +79,18 @@ export function createRouter(options: {
           ai
             ? `?tier=${aiTier}`
             : req.path.endsWith('/costs')
-            ? costQuery(req.query)
+            ? allowedQuery(req.query, ['from', 'to', 'groupBy'])
+            : req.path.endsWith('/alerts')
+            ? alertsQuery(req.query)
+            : req.path.endsWith('/compliance/findings')
+            ? allowedQuery(req.query, [
+                'tier',
+                'kind',
+                'severity',
+                'namespace',
+                'limit',
+                'cursor',
+              ])
             : ''
         }`,
         {
@@ -128,9 +142,17 @@ export function createRouter(options: {
   return router;
 }
 
-function costQuery(query: express.Request['query']) {
+// Only the status filter reaches the read API.
+function alertsQuery(query: express.Request['query']) {
+  return query.status === 'firing' || query.status === 'resolved'
+    ? `?status=${query.status}`
+    : '';
+}
+
+// Forwards only the named string parameters of a read endpoint.
+function allowedQuery(query: express.Request['query'], keys: string[]) {
   const values = new URLSearchParams();
-  for (const key of ['from', 'to', 'groupBy']) {
+  for (const key of keys) {
     if (typeof query[key] === 'string') values.set(key, query[key] as string);
   }
   return `?${values}`;

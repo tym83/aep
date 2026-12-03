@@ -59,9 +59,11 @@ type config struct {
 	Network        struct{ Image, ControlAddress string }
 	TimeoutSeconds int
 	// Optional journeys; each runs only when its section is present.
-	ITSM    *itsmConfig
-	GitOps  *gitopsConfig
-	Secrets *secretsConfig
+	ITSM       *itsmConfig
+	Alerting   *alertingConfig
+	GitOps     *gitopsConfig
+	Secrets    *secretsConfig
+	Compliance *complianceConfig
 	// Runs whenever managementKubeconfig is set unless audit.disabled.
 	Audit *auditConfig
 }

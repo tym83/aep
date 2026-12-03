@@ -1,0 +1,16 @@
+# Rendering fixture only: this is deliberately not a published image digest.
+image:
+  digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+config:
+  organization: acme
+  destinations:
+    - {name: oncall, type: pagerduty, secret: pagerduty-acme}
+    - {name: jsm, type: jsm, secret: jsm-acme, region: eu}
+  routes:
+    - name: prod
+      match: {tiers: [prod]}
+      destinations: [oncall, jsm]
+      repeatInterval: 4h
+  rca: {enabled: true, url: "http://sre-agent.aep-acme.svc:8080"}
+  trustedServiceAccounts: [system:serviceaccount:aep-system:aep-mcp-alert-router]
+readApi: {namespace: aep-system, serviceAccount: aep-read-api}

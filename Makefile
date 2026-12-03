@@ -48,6 +48,8 @@ charts-lint:
 	helm template read charts/aep-read-api --namespace aep-system -f charts/ci/read.yaml -f charts/ci/ingress.yaml > /dev/null
 	helm lint --strict charts/aep-itsm-bridge -f charts/ci/itsm.yaml
 	helm template itsm charts/aep-itsm-bridge --namespace itsm-acme -f charts/ci/itsm.yaml > /dev/null
+	helm lint --strict charts/aep-alert-notifier -f charts/ci/alerting.yaml
+	helm template alert-notifier charts/aep-alert-notifier --namespace aep-acme -f charts/ci/alerting.yaml > /dev/null
 	helm lint --strict charts/aep-mcp -f charts/ci/mcp.yaml
 	helm template cozystack-mcp charts/aep-mcp --namespace aep-system -f charts/ci/mcp.yaml > /dev/null
 	helm lint --strict charts/aep-mcp -f charts/ci/mcp.yaml -f charts/ci/mcp-ingress.yaml
