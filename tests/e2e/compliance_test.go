@@ -124,9 +124,79 @@ func (j *complianceJourney) waitFor(label string, check func() bool) {
 	deadline := time.Now().Add(time.Duration(j.c.ScanTimeoutSeconds) * time.Second)
 	for !check() {
 		if time.Now().After(deadline) {
+			j.scannerDiagnostics()
 			j.s.t.Fatalf("timeout: %s", label)
 		}
 		time.Sleep(10 * time.Second)
+	}
+}
+
+// scannerDiagnostics logs why scans do not finish: the scan summary reasons
+// and the state of scanner jobs, pods and warning events in the tier's
+// scanning namespace. It logs reasons and states only, never pod logs.
+func (j *complianceJourney) scannerDiagnostics() {
+	t := j.s.t
+	t.Helper()
+	if scan, stale := j.overview(); scan != nil {
+		t.Logf("scan summary: stale=%t trivy=%s (%s) cis=%s (%s)", stale, str(scan, "trivy.state"), str(scan, "trivy.reason"), str(scan, "cis.state"), str(scan, "cis.reason"))
+	}
+	if j.tier == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	const ns = "aep-scanning"
+	clip := func(s string) string {
+		if len(s) > 300 {
+			return s[:300] + "..."
+		}
+		return s
+	}
+	if jobs, err := j.tier.BatchV1().Jobs(ns).List(ctx, metav1.ListOptions{}); err == nil {
+		t.Logf("%s: %d jobs", ns, len(jobs.Items))
+		for i, job := range jobs.Items {
+			if i == 20 {
+				break
+			}
+			conds := []string{}
+			for _, c := range job.Status.Conditions {
+				conds = append(conds, string(c.Type)+"="+string(c.Status)+"/"+c.Reason)
+			}
+			t.Logf("job %s: active=%d succeeded=%d failed=%d %s", job.Name, job.Status.Active, job.Status.Succeeded, job.Status.Failed, strings.Join(conds, ","))
+		}
+	} else {
+		t.Logf("%s jobs: %s", ns, apierrors.ReasonForError(err))
+	}
+	if pods, err := j.tier.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{}); err == nil {
+		for i, pod := range pods.Items {
+			if i == 20 {
+				break
+			}
+			states := []string{}
+			for _, c := range append(pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses...) {
+				switch {
+				case c.State.Waiting != nil:
+					states = append(states, c.Name+": waiting "+c.State.Waiting.Reason+" "+clip(c.State.Waiting.Message))
+				case c.State.Terminated != nil:
+					states = append(states, fmt.Sprintf("%s: terminated %s exit=%d %s", c.Name, c.State.Terminated.Reason, c.State.Terminated.ExitCode, clip(c.State.Terminated.Message)))
+				}
+			}
+			t.Logf("pod %s: %s %s", pod.Name, pod.Status.Phase, strings.Join(states, "; "))
+		}
+	} else {
+		t.Logf("%s pods: %s", ns, apierrors.ReasonForError(err))
+	}
+	if events, err := j.tier.CoreV1().Events(ns).List(ctx, metav1.ListOptions{FieldSelector: "type=Warning"}); err == nil {
+		seen := map[string]bool{}
+		for _, e := range events.Items {
+			key := e.InvolvedObject.Kind + " " + e.Reason + ": " + clip(e.Message)
+			if !seen[key] && len(seen) < 20 {
+				seen[key] = true
+				t.Logf("warning event: %s (x%d)", key, e.Count)
+			}
+		}
+	} else {
+		t.Logf("%s events: %s", ns, apierrors.ReasonForError(err))
 	}
 }
 
