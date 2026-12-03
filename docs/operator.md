@@ -201,8 +201,13 @@ for future accounting integrations, not billing implementation.
 7. After `DataPlanesConnected`, deliver Kyverno and baseline/tier charts through
    remote Flux HelmReleases and wait for `PoliciesReady`. Production requires
    `spec.policy.cosignPublicKey`; its image verification always enforces. Independent
-   policy maintenance expires exceptions every minute and collects compliance
-   every five minutes. See [policies](policies.md) for configuration and publication.
+   policy maintenance expires exceptions every minute, executes approved
+   `policy-exception` changes and collects compliance every five minutes. See
+   [policies](policies.md) for configuration and publication.
+   With `spec.compliance`, install trivy-operator per tier after the baseline
+   bundle, run kube-bench Jobs on worker nodes and report
+   `ComplianceScanningReady`, which does not block `Ready`. See
+   [compliance](compliance.md).
 8. Run a bridge Deployment per tier on management, using only a RoleBinding in
    that tier's namespace. Mount a token Secret as a directory (never subPath),
    request 24-hour bridge tokens and renew with 12 hours remaining. Honor the

@@ -22,6 +22,119 @@ export type ComplianceTier = {
     }[];
     failuresTruncated: boolean;
   } | null;
+  scanStale?: boolean;
+  scan?: ScanSummary | null;
+};
+export type SeverityCounts = {
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  unknown: number;
+};
+export type Coverage = { expected: number; assessed: number };
+export type CISCounts = {
+  pass: number;
+  fail: number;
+  warn: number;
+  info: number;
+  notAssessed: number;
+};
+export type CISRunRef = {
+  id: string;
+  state: string;
+  startedAt: string;
+  completedAt: string;
+  totals: CISCounts;
+};
+export type ScanSummary = {
+  schemaVersion: number;
+  tier: string;
+  collectedAt: string;
+  trivy: {
+    state: string;
+    reason?: string;
+    scannerVersion?: string;
+    dbRepository?: string;
+    oldestReport?: string;
+    newestReport?: string;
+    coverage: Coverage;
+    vulnerabilities: SeverityCounts;
+    configuration: SeverityCounts;
+    images: number;
+  };
+  cis: {
+    state: string;
+    reason?: string;
+    benchmark?: string;
+    coverage: Coverage;
+    totals: CISCounts;
+    active?: { id: string; startedAt: string; nodes: string[] };
+    runs: CISRunRef[];
+  };
+  exceptions: {
+    name: string;
+    changeRequest: string;
+    expires: string;
+    expired: boolean;
+    policy?: string;
+    rules?: string[];
+  }[];
+  findingsTotal: number;
+  findingPages: number;
+  findingsTruncated: boolean;
+};
+export type Finding = {
+  tier: string;
+  kind: 'vulnerability' | 'configuration';
+  severity: string;
+  id: string;
+  title?: string;
+  namespace: string;
+  workload: string;
+  container?: string;
+  image?: string;
+  digest?: string;
+  package?: string;
+  installedVersion?: string;
+  fixedVersion?: string;
+  primaryLink?: string;
+};
+export type FindingsPage = {
+  items: Finding[];
+  total: number;
+  nextCursor: string;
+  stale: boolean;
+  truncated: boolean;
+  configured: boolean;
+};
+export type CISRun = {
+  id: string;
+  tier: string;
+  benchmark: string;
+  scannerVersion: string;
+  state: string;
+  startedAt: string;
+  completedAt: string;
+  nodes: { name: string; state: string; message?: string }[];
+  sections: {
+    id: string;
+    text: string;
+    state: string;
+    reason?: string;
+    counts: CISCounts;
+  }[];
+  controls: {
+    id: string;
+    section: string;
+    text: string;
+    status: string;
+    failNodes: number;
+    warnNodes: number;
+    remediation?: string;
+  }[];
+  controlsTruncated: boolean;
+  totals: CISCounts;
 };
 export type Cost = {
   day: string;
@@ -139,6 +252,27 @@ export class AepApi {
   compliance(org: string) {
     return this.request<{ organization: string; items: ComplianceTier[] }>(
       `/v1/organizations/${encodeURIComponent(org)}/compliance`,
+    );
+  }
+  findings(
+    org: string,
+    filter: { kind: string; tier?: string; severity?: string; cursor?: string },
+  ) {
+    const query = new URLSearchParams({ kind: filter.kind, limit: '50' });
+    if (filter.tier) query.set('tier', filter.tier);
+    if (filter.severity) query.set('severity', filter.severity);
+    if (filter.cursor) query.set('cursor', filter.cursor);
+    return this.request<FindingsPage>(
+      `/v1/organizations/${encodeURIComponent(
+        org,
+      )}/compliance/findings?${query}`,
+    );
+  }
+  complianceRun(org: string, id: string) {
+    return this.request<{ run: CISRun }>(
+      `/v1/organizations/${encodeURIComponent(
+        org,
+      )}/compliance/runs/${encodeURIComponent(id)}`,
     );
   }
   costs(org: string, from: string, to: string, groupBy: string) {

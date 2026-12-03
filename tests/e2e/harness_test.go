@@ -59,9 +59,10 @@ type config struct {
 	Network        struct{ Image, ControlAddress string }
 	TimeoutSeconds int
 	// Optional journeys; each runs only when its section is present.
-	ITSM    *itsmConfig
-	GitOps  *gitopsConfig
-	Secrets *secretsConfig
+	ITSM       *itsmConfig
+	GitOps     *gitopsConfig
+	Secrets    *secretsConfig
+	Compliance *complianceConfig
 }
 type action struct {
 	Endpoint, Path, Method, Fixture string
