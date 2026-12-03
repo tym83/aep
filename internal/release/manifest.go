@@ -408,6 +408,9 @@ func LocalValues(chart string) map[string]any {
 		values["tls"] = map[string]any{"existingSecret": "inventory"}
 		values["alertRouter"] = map[string]any{"enabled": true, "tlsSecret": "inventory", "hmacSecret": "inventory"}
 	}
+	if chart == "aep-alert-notifier" {
+		values["config"] = map[string]any{"organization": "inventory", "ingestSecret": "alert-notifier-ingest", "destinations": []map[string]any{{"name": "inventory", "type": "pagerduty", "secret": "inventory"}}}
+	}
 	return values
 }
 func (c *Client) Resolve(ctx context.Context, kind, ref, version string) (Artifact, error) {
