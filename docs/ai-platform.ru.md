@@ -340,3 +340,18 @@ UID/spec/digest источника, создаёт production Model после �
 не присваивается, Secret источника не копируется; необходимые учётные данные
 нужно отдельно подготовить в prod. GitOps использует Model с явной операцией
 model-approve и аннотациями aep.aenix.io/source-model и aep.aenix.io/digest.
+
+Первичное создание InferenceEndpoint — явный режим `model-promote`:
+`desired.initial: true`, полная `endpointSpec` и одна оценённая ревизия Model
+с весом 100. В GitOps используется `aep.aenix.io/initial: "true"`. Spec должна
+совпадать с актуальным Ready-эндпоинтом nonprod с тем же именем; production Model
+уже должна быть Ready с нужным дайджестом. UID источника и модели сохраняются
+для ревью. AEP создаёт только отсутствующий объект, отклоняет присвоение чужого
+эндпоинта и изменения после ревью, ждёт актуальный Ready в prod перед Applied.
+
+Для первого развёртывания нет прежней production-ревизии и baseline. Поэтому
+всегда нужны разные approver/security, а числовая причина — initial production
+baseline revisions=0, required=1. Это не канарейка на 10%, расписание автоотката
+не создаётся. До следующего обычного продвижения нужна завершённая production
+Evaluation; далее действуют канарейка и автооткат. После Applied первая ревизия
+может быть целью последующего отката как уже применённая.

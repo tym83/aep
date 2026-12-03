@@ -424,3 +424,19 @@ before creating ModelApproval. It never adopts an existing foreign Model or
 copies credential Secrets. Source credentials must be provisioned separately in
 the production tier. GitOps uses a native Model with explicit operation
 `model-approve`, `aep.aenix.io/source-model` and `aep.aenix.io/digest` annotations.
+
+Initial InferenceEndpoint provisioning is an explicit `model-promote` mode:
+`desired.initial: true`, a full `endpointSpec`, and one evaluated Model revision
+at weight 100. GitOps selects it with `aep.aenix.io/initial: "true"`. The full
+spec must match a current Ready nonprod endpoint of the same name; the production
+Model must already be Ready at the requested digest. Source endpoint and model
+UIDs are captured for review. AEP creates only an absent target, refuses adoption
+or drift, and waits for current production Ready before recording Applied.
+
+The first deployment has no prior production revision or production baseline:
+it always requires distinct approver/security humans, records the numeric reason
+`initial production baseline revisions=0, required=1`, and installs no automatic
+rollback schedule. It is not a 10% canary. Establish a completed production
+Evaluation baseline before the next normal promotion; that path retains canary
+weights and automatic rollback. Once Applied, this first revision is eligible
+as a previously applied rollback destination for later changes.

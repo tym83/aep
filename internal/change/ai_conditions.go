@@ -17,6 +17,9 @@ import (
 // rejection. Missing/stale evidence has an explicit numeric availability test.
 func AIPromotionFailures(ctx context.Context, c client.Client, cr *api.ChangeRequest, p policy.AIPromotionPolicy) []string {
 	var failures []string
+	if initialEndpoint(cr.Spec) {
+		failures = append(failures, "initial production baseline revisions=0, required=1; distinct security approval required")
+	}
 	add := func(format string, args ...any) { failures = append(failures, fmt.Sprintf(format, args...)) }
 	if err := p.Validate(); err != nil {
 		return []string{"policy valid=0, required=1: " + err.Error()}

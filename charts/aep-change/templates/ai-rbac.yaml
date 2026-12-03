@@ -25,7 +25,7 @@ rules:
     verbs: [get, create, patch]
   - apiGroups: [ai.aenix.io]
     resources: [inferenceendpoints]
-    verbs: [get, list, patch]
+    verbs: [get, list, create, patch]
   - apiGroups: [ai.aenix.io]
     resources: [evaluations]
     verbs: [get]

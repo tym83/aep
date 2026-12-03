@@ -432,3 +432,44 @@ spec:
 		t.Fatalf("source changed after review: %v %v %v", planned, skipped, err)
 	}
 }
+
+func TestAIGitOpsInitialEndpoint(t *testing.T) {
+	document := `apiVersion: ai.aenix.io/v1alpha1
+kind: InferenceEndpoint
+metadata:
+  name: chat
+  namespace: tenant-acme-prod
+  annotations:
+    ai.aenix.io/managed-by: gitops
+    aep.aenix.io/operation: model-promote
+    aep.aenix.io/initial: "true"
+    aep.aenix.io/revision: first
+    aep.aenix.io/evaluation: quality
+    aep.aenix.io/safetyEvaluation: safety
+spec:
+  revisions:
+    - name: first
+      model: {kind: Model, name: model}
+      digest: sha256:` + strings.Repeat("a", 64) + `
+      weight: 100
+`
+	planned, skipped, err := Plan(testOrg(), []FileVersions{{Path: "production/ai/endpoint.yaml", Head: []byte(document), Merged: []byte(document)}})
+	if err != nil || len(planned) != 1 || len(skipped) != 0 {
+		t.Fatalf("%v %v %v", planned, skipped, err)
+	}
+	s := planned[0].Spec
+	s.Requester = "developer"
+	s.Justification = "first deployment"
+	if err := change.ValidateSpec(s, testNow); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := change.DesiredMap(s)
+	if d["initial"] != true || d["baselineEvaluation"] != nil {
+		t.Fatal(d)
+	}
+	merged := strings.ReplaceAll(document, "weight: 100", "weight: 10")
+	planned, skipped, err = Plan(testOrg(), []FileVersions{{Path: "production/ai/endpoint.yaml", Head: []byte(document), Merged: []byte(merged)}})
+	if err != nil || len(planned) != 0 || len(skipped) != 1 {
+		t.Fatalf("changed initial weights bypassed review: %v %v %v", planned, skipped, err)
+	}
+}

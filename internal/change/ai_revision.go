@@ -27,10 +27,19 @@ func requireModelRevision(s api.ChangeRequestSpec, d map[string]any, _ time.Time
 	allowed := []string{"revision", "digest", "namespace", "endpoint", "evaluation", "baselineEvaluation", "endpointSpec"}
 	required := []string{"revision", "digest"}
 	if s.Operation == api.OperationModelPromote {
-		allowed = append(allowed, "model", "safetyEvaluation", "weight")
-		required = append(required, "model", "evaluation", "baselineEvaluation", "safetyEvaluation")
+		allowed = append(allowed, "model", "safetyEvaluation", "weight", "initial")
+		required = append(required, "model", "evaluation", "safetyEvaluation")
+		if d["initial"] != true {
+			required = append(required, "baselineEvaluation")
+		}
 	}
 	for k, v := range d {
+		if k == "initial" {
+			if s.Operation != api.OperationModelPromote || v != true {
+				return fmt.Errorf("initial is only supported as true for model-promote")
+			}
+			continue
+		}
 		if !slices.Contains(allowed, k) {
 			return fmt.Errorf("unknown model revision field %s", k)
 		}
@@ -73,6 +82,9 @@ func requireModelRevision(s api.ChangeRequestSpec, d map[string]any, _ time.Time
 	if endpoint, ok := d["endpoint"]; ok && endpoint != s.Target.Name {
 		return fmt.Errorf("endpoint must match target.name")
 	}
+	if _, exists := d["initial"]; exists {
+		return requireInitialEndpoint(d)
+	}
 	return nil
 }
 
@@ -96,6 +108,9 @@ func (h modelRevisionHandler) endpoint(ctx context.Context, cr *api.ChangeReques
 	return u, nil
 }
 func (h modelRevisionHandler) Before(ctx context.Context, _ *ocapi.Client, cr *api.ChangeRequest, now time.Time) ([]api.BindingSnapshot, error) {
+	if initialEndpoint(cr.Spec) {
+		return h.initialBefore(ctx, cr, now)
+	}
 	u, err := h.endpoint(ctx, cr)
 	if err != nil {
 		return nil, err
@@ -107,7 +122,10 @@ func (h modelRevisionHandler) Before(ctx context.Context, _ *ocapi.Client, cr *a
 	}
 	return []api.BindingSnapshot{{BindingKind: "InferenceEndpoint", Name: u.GetNamespace() + "/" + u.GetName(), Exists: true, Spec: &ext.JSON{Raw: raw}, Hash: policy.Hash(state), CapturedAt: metav1.NewTime(now)}}, nil
 }
-func (modelRevisionHandler) RollbackPlan(*api.ChangeRequest, []api.BindingSnapshot) *api.RollbackPlan {
+func (modelRevisionHandler) RollbackPlan(cr *api.ChangeRequest, _ []api.BindingSnapshot) *api.RollbackPlan {
+	if initialEndpoint(cr.Spec) {
+		return &api.RollbackPlan{Action: "none", Description: "No prior production revision exists; retire through a reviewed change if the initial endpoint must be withdrawn"}
+	}
 	return &api.RollbackPlan{Action: "restore-spec", Description: "Request model-rollback to a previously applied revision and digest; the before snapshot records original traffic weights"}
 }
 
@@ -194,6 +212,9 @@ func desiredRevisions(endpoint *unstructured.Unstructured, s api.ChangeRequestSp
 }
 
 func (h modelRevisionHandler) Apply(ctx context.Context, _ *ocapi.Client, cr *api.ChangeRequest) (Result, error) {
+	if initialEndpoint(cr.Spec) {
+		return h.applyInitial(ctx, cr)
+	}
 	u, err := h.endpoint(ctx, cr)
 	if err != nil {
 		return Result{}, err

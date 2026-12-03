@@ -17,7 +17,9 @@ import (
 // promotionSchedule uses production evaluation credentials, never copies
 // credentials or addresses from the nonproduction candidate evaluation.
 func (r *Reconciler) promotionSchedule(ctx context.Context, cr *api.ChangeRequest) (*unstructured.Unstructured, error) {
-	if cr.Spec.Operation != api.OperationModelPromote {
+	// An initial endpoint has no prior production revision to roll back to.
+	// Subsequent promotions require a completed production evaluation baseline.
+	if cr.Spec.Operation != api.OperationModelPromote || initialEndpoint(cr.Spec) {
 		return nil, nil
 	}
 	d, err := DesiredMap(cr.Spec)

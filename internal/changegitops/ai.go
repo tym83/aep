@@ -167,6 +167,9 @@ func planAI(org string, h Entry) (Planned, error) {
 			return Planned{}, fmt.Errorf("InferenceEndpoint requires model-promote or model-rollback operation annotation")
 		}
 		op = api.ChangeOperation(operation)
+		if a.Metadata.Annotations["aep.aenix.io/initial"] != "" && op != api.OperationModelPromote {
+			return Planned{}, fmt.Errorf("initial endpoint intent is only valid for model-promote")
+		}
 		revision := a.Metadata.Annotations["aep.aenix.io/revision"]
 		revisions, _ := spec["revisions"].([]any)
 		found := false
@@ -191,7 +194,15 @@ func planAI(org string, h Entry) (Planned, error) {
 				desired["model"] = model["name"]
 				desired["weight"] = rev["weight"]
 				for _, key := range []string{"evaluation", "safetyEvaluation", "baselineEvaluation"} {
-					desired[key] = a.Metadata.Annotations["aep.aenix.io/"+key]
+					if value := a.Metadata.Annotations["aep.aenix.io/"+key]; value != "" {
+						desired[key] = value
+					}
+				}
+				if initial := a.Metadata.Annotations["aep.aenix.io/initial"]; initial != "" {
+					if initial != "true" {
+						return Planned{}, fmt.Errorf("initial annotation must be true")
+					}
+					desired["initial"] = true
 				}
 			}
 		}
