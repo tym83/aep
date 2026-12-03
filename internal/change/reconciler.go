@@ -9,6 +9,7 @@ import (
 	api "github.com/tym83/aep/api/v1alpha1"
 	"github.com/tym83/aep/internal/ocapi"
 	"github.com/tym83/aep/internal/policy"
+	"k8s.io/apimachinery/pkg/api/equality"
 	meta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -99,10 +100,17 @@ func (r *Reconciler) validate(ctx context.Context, cr *api.ChangeRequest, now ti
 	}
 	r.setCondition(cr, "Validated", metav1.ConditionTrue, "Valid", "spec is valid")
 	cr.Status.TargetKey = TargetKey(cr.Spec)
+	// Capture the before state in the same write that publishes Pending.
+	// Approvers decide with If-Match on the resourceVersion they read; a
+	// snapshot written right after Pending became visible would invalidate
+	// that read and reject the first decision with 412. When the snapshot is
+	// not available yet, pending() keeps retrying it as before.
+	_ = r.captureBefore(ctx, cr, now)
 	return r.transition(ctx, cr, api.PhasePending, "Validated", "waiting for approval")
 }
 
 func (r *Reconciler) pending(ctx context.Context, cr *api.ChangeRequest, now time.Time) (ctrl.Result, error) {
+	observed := cr.Status.DeepCopy()
 	if done, res, e := r.resolveSupersede(ctx, cr); done || e != nil {
 		return res, e
 	}
@@ -136,8 +144,12 @@ func (r *Reconciler) pending(ctx context.Context, cr *api.ChangeRequest, now tim
 		r.setCondition(cr, "Approved", metav1.ConditionFalse, "Rejected", msg)
 		return r.transition(ctx, cr, api.PhaseRejected, reason, msg)
 	}
-	if e := r.save(ctx, cr); e != nil {
-		return ctrl.Result{}, e
+	// A pending change is the object approvers hold an If-Match on: write it
+	// only when its status changed, so a requeue never invalidates their read.
+	if !equality.Semantic.DeepEqual(observed, &cr.Status) {
+		if e := r.save(ctx, cr); e != nil {
+			return ctrl.Result{}, e
+		}
 	}
 	if cr.Spec.Operation == api.OperationModelPromote {
 		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil

@@ -2,6 +2,8 @@ package operator
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -9,6 +11,7 @@ import (
 
 	api "github.com/tym83/aep/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
@@ -26,6 +29,11 @@ const (
 	TrivyOperatorChartVersion = "0.32.1"
 	TrivyOperatorChartOCI     = "oci://ghcr.io/aquasecurity/helm-charts/trivy-operator"
 	trivyReleaseName          = "aep-trivy-operator"
+	// TrivyDBCredentialsSecret holds the registry mirror login that scan jobs
+	// use to download the vulnerability database; it lives next to the
+	// HelmRelease in the management tenant namespace and reaches the chart
+	// through valuesFrom, never through inline values.
+	TrivyDBCredentialsSecret = "aep-trivy-db-credentials"
 	// KubeBenchImage is the pinned kube-bench image (release inventory).
 	KubeBenchImage   = "index.docker.io/aquasec/kube-bench"
 	KubeBenchVersion = "v0.17.0"
@@ -208,7 +216,7 @@ func TrivyDBRepository(t *api.TrivyScanSpec, opt Options) string {
 	return trivyUpstreamRegistry + "/" + trivyDBRepository
 }
 
-func trivyRelease(o *api.Organization, tier string, values M) *unstructured.Unstructured {
+func trivyRelease(o *api.Organization, tier string, values M, valuesFrom []any) *unstructured.Unstructured {
 	spec := M{"interval": "10m", "timeout": "10m", "releaseName": trivyReleaseName, "targetNamespace": ScanningNamespace, "storageNamespace": ScanningNamespace,
 		"chartRef":   M{"kind": "OCIRepository", "name": trivyReleaseName},
 		"kubeConfig": M{"secretRef": M{"name": "kubernetes-apps-admin-kubeconfig", "key": "super-admin.svc"}},
@@ -217,10 +225,92 @@ func trivyRelease(o *api.Organization, tier string, values M) *unstructured.Unst
 		"install":   M{"createNamespace": true, "crds": "CreateReplace", "remediation": M{"retries": int64(-1)}},
 		"upgrade":   M{"crds": "CreateReplace", "remediation": M{"retries": int64(-1)}},
 		"values":    values}
+	if len(valuesFrom) > 0 {
+		spec["valuesFrom"] = valuesFrom
+	}
 	hr := obj(helmAPI, "HelmRelease", TenantNamespace(o.Name, tier), trivyReleaseName, spec)
 	hr.SetLabels(map[string]string{"cozystack.io/target-cluster-name": "kubernetes-apps", "internal.cozystack.io/tenantresource": "true", "sharding.fluxcd.io/key": "tenants"})
 	return hr
 }
+
+// registryHost is the host of a registry or repository reference.
+func registryHost(ref string) string {
+	ref = strings.TrimPrefix(strings.TrimPrefix(ref, "https://"), "http://")
+	host, _, _ := strings.Cut(ref, "/")
+	return host
+}
+
+// RegistryLogin returns the username and password for host from a
+// kubernetes.io/dockerconfigjson payload.
+func RegistryLogin(dockerconfig []byte, host string) (string, string, error) {
+	var cfg struct {
+		Auths map[string]struct {
+			Username string `json:"username"`
+			Password string `json:"password"`
+			Auth     string `json:"auth"`
+		} `json:"auths"`
+	}
+	if err := json.Unmarshal(dockerconfig, &cfg); err != nil {
+		return "", "", fmt.Errorf("registry Secret is not a valid dockerconfigjson")
+	}
+	for key, a := range cfg.Auths {
+		if registryHost(key) != host {
+			continue
+		}
+		user, password := a.Username, a.Password
+		if user == "" && a.Auth != "" {
+			raw, err := base64.StdEncoding.DecodeString(a.Auth)
+			if err != nil {
+				return "", "", fmt.Errorf("registry Secret has an unreadable auth for %s", host)
+			}
+			user, password, _ = strings.Cut(string(raw), ":")
+		}
+		if user == "" || password == "" {
+			return "", "", fmt.Errorf("registry Secret has no username and password for %s", host)
+		}
+		return user, password, nil
+	}
+	return "", "", fmt.Errorf("registry Secret has no login for %s", host)
+}
+
+// trivyDBValuesFrom passes the mirror login to the scan jobs when the
+// vulnerability database comes from the authenticated image mirror: without
+// it the database download of every scan job is refused and no image is
+// ever assessed. The login stays in a management Secret that Flux reads.
+func trivyDBValuesFrom(dbRegistry string, opt Options) bool {
+	return opt.mirrorPull() && dbRegistry != "" && registryHost(dbRegistry) == registryHost(opt.ImageRegistryMirror)
+}
+
+func (s *session) trivyDBCredentials(ctx context.Context, ns string, values M) ([]any, error) {
+	trivy, _ := values["trivy"].(M)
+	dbRegistry, _ := trivy["dbRegistry"].(string)
+	if !trivyDBValuesFrom(dbRegistry, s.r.Options) {
+		return nil, s.deleteOwnedNamed(ctx, s.r.Management, "v1", "secrets", ns, TrivyDBCredentialsSecret)
+	}
+	if s.r.Management.Kube == nil {
+		return nil, fmt.Errorf("the management cluster client cannot read the registry Secret")
+	}
+	src, err := s.r.Management.Kube.CoreV1().Secrets(s.r.Options.Namespace).Get(ctx, s.r.Options.RegistrySecret, metav1.GetOptions{})
+	if err != nil {
+		return nil, err
+	}
+	user, password, err := RegistryLogin(src.Data[corev1.DockerConfigJsonKey], registryHost(dbRegistry))
+	if err != nil {
+		return nil, &complianceError{reason: "RegistryCredentials", message: err.Error()}
+	}
+	// A values document instead of targetPath: passwords are merged verbatim,
+	// whatever characters they contain.
+	doc, err := json.Marshal(M{"trivy": M{"dbRepositoryUsername": user, "dbRepositoryPassword": password}})
+	if err != nil {
+		return nil, err
+	}
+	if err = s.r.Management.apply(ctx, s.o, "secrets", secretObject(ns, TrivyDBCredentialsSecret, map[string][]byte{trivyDBValuesKey: doc})); err != nil {
+		return nil, err
+	}
+	return []any{M{"kind": "Secret", "name": TrivyDBCredentialsSecret, "valuesKey": trivyDBValuesKey}}, nil
+}
+
+const trivyDBValuesKey = "values.yaml"
 
 func trivyEnabled(o *api.Organization, tier string) (*api.TrivyScanSpec, bool) {
 	t := o.ComplianceTier(tier)
@@ -263,6 +353,10 @@ func (s *session) complianceScanning(ctx context.Context) error {
 			}
 			if err := s.deleteNamed(ctx, s.r.Management, "source.toolkit.fluxcd.io/v1", "ocirepositories", ns, trivyReleaseName); err != nil {
 				waiting = err
+				continue
+			}
+			if err := s.deleteOwnedNamed(ctx, s.r.Management, "v1", "secrets", ns, TrivyDBCredentialsSecret); err != nil {
+				waiting = err
 			}
 			continue
 		}
@@ -274,7 +368,12 @@ func (s *session) complianceScanning(ctx context.Context) error {
 		if err := s.r.Management.apply(ctx, s.o, "ocirepositories", source); err != nil {
 			return err
 		}
-		if err := s.r.Management.apply(ctx, s.o, "helmreleases", trivyRelease(s.o, tier, s.chartValues(TrivyOperatorChart, ScanningNamespace, TrivyValues(spec, s.r.Options)))); err != nil {
+		values := s.chartValues(TrivyOperatorChart, ScanningNamespace, TrivyValues(spec, s.r.Options))
+		valuesFrom, err := s.trivyDBCredentials(ctx, ns, values)
+		if err != nil {
+			return err
+		}
+		if err := s.r.Management.apply(ctx, s.o, "helmreleases", trivyRelease(s.o, tier, values, valuesFrom)); err != nil {
 			return err
 		}
 	}

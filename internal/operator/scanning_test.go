@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"slices"
@@ -90,7 +91,7 @@ func TestTrivyValuesStayNarrowAndMirrored(t *testing.T) {
 	if TrivyDBRepository(&api.TrivyScanSpec{}, opt) != "mirror.local/aep/mirror.gcr.io/aquasec/trivy-db" {
 		t.Fatal(TrivyDBRepository(&api.TrivyScanSpec{}, opt))
 	}
-	hr := trivyRelease(o, "nonprod", values)
+	hr := trivyRelease(o, "nonprod", values, nil)
 	deps, _, _ := unstructured.NestedSlice(hr.Object, "spec", "dependsOn")
 	if hr.GetNamespace() != "tenant-acme-nonprod" || deps[0].(M)["name"] != "aep-app-cluster-baseline" {
 		t.Fatal(hr.Object)
@@ -149,6 +150,82 @@ func TestKubeBenchJobMatchesAdmissionGuard(t *testing.T) {
 }
 
 // applyAsUpdate emulates server-side apply, which the fake does not implement.
+func TestRegistryLogin(t *testing.T) {
+	cfg := []byte(`{"auths":{"https://mirror.local":{"username":"puller","password":"p,a=s:s"},"other.example":{"auth":"` + base64.StdEncoding.EncodeToString([]byte("u2:p2:x")) + `"}}}`)
+	if u, p, err := RegistryLogin(cfg, "mirror.local"); err != nil || u != "puller" || p != "p,a=s:s" {
+		t.Fatal(u, p, err)
+	}
+	if u, p, err := RegistryLogin(cfg, "other.example"); err != nil || u != "u2" || p != "p2:x" {
+		t.Fatal(u, p, err)
+	}
+	if _, _, err := RegistryLogin(cfg, "unknown.example"); err == nil {
+		t.Fatal("a registry without a login must be an error")
+	}
+	if _, _, err := RegistryLogin([]byte("{"), "mirror.local"); err == nil {
+		t.Fatal("an unreadable dockerconfigjson must be an error")
+	}
+}
+
+// Scan jobs download the vulnerability database from the authenticated
+// mirror; without its login every scan job fails and no image is assessed.
+func TestComplianceScanningPassesMirrorLoginToTrivy(t *testing.T) {
+	ctx := context.Background()
+	login := `{"auths":{"mirror.local":{"username":"puller","password":"s3cret-value"}}}`
+	for _, tc := range []struct {
+		name       string
+		repository string
+		want       bool
+	}{{"mirror database", "", true}, {"explicit database elsewhere", "registry.example.com/aep/trivy-db", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := compliantOrganization()
+			o.Spec.Compliance.Tiers[0].Trivy.DBRepository = tc.repository
+			mgmtDynamic := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
+			applyAsUpdate(mgmtDynamic)
+			kube := kubefake.NewSimpleClientset(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "mirror-auth", Namespace: "aep-system"}, Type: corev1.SecretTypeDockerConfigJson, Data: map[string][]byte{corev1.DockerConfigJsonKey: []byte(login)}})
+			s := &session{r: &Reconciler{Management: &Cluster{Dynamic: mgmtDynamic, Kube: kube}, Options: Options{Namespace: "aep-system", ImageRegistryMirror: "mirror.local/aep", RegistrySecret: "mirror-auth"}}, o: o}
+			if err := s.complianceScanning(ctx); err == nil || !strings.Contains(err.Error(), "waiting for Flux") {
+				t.Fatalf("expected to wait for the release, got %v", err)
+			}
+			hr, err := mgmtDynamic.Resource(gvr(helmAPI, "helmreleases")).Namespace("tenant-acme-nonprod").Get(ctx, trivyReleaseName, metav1.GetOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := json.Marshal(hr.Object)
+			if strings.Contains(string(raw), "s3cret-value") {
+				t.Fatal("the mirror password must never be inline in the HelmRelease")
+			}
+			from, _, _ := unstructured.NestedSlice(hr.Object, "spec", "valuesFrom")
+			secret, err := mgmtDynamic.Resource(gvr("v1", "secrets")).Namespace("tenant-acme-nonprod").Get(ctx, TrivyDBCredentialsSecret, metav1.GetOptions{})
+			if !tc.want {
+				if len(from) != 0 || err == nil {
+					t.Fatalf("no mirror login for a foreign database: valuesFrom=%v secret=%v", from, err)
+				}
+				return
+			}
+			if len(from) != 1 || from[0].(M)["kind"] != "Secret" || from[0].(M)["name"] != TrivyDBCredentialsSecret || from[0].(M)["valuesKey"] != trivyDBValuesKey {
+				t.Fatalf("valuesFrom must reference the credentials Secret: %v", from)
+			}
+			if err != nil || secret.GetLabels()[OwnerLabel] != "org-uid" {
+				t.Fatalf("credentials Secret missing or unowned: %v", err)
+			}
+			encoded, _, _ := unstructured.NestedString(secret.Object, "data", trivyDBValuesKey)
+			doc, _ := base64.StdEncoding.DecodeString(encoded)
+			var values M
+			if err := yaml.Unmarshal(doc, &values); err != nil {
+				t.Fatal(err)
+			}
+			trivy := values["trivy"].(M)
+			if trivy["dbRepositoryUsername"] != "puller" || trivy["dbRepositoryPassword"] != "s3cret-value" {
+				t.Fatal("the values document must carry the mirror login for trivy.dbRepositoryUsername and trivy.dbRepositoryPassword")
+			}
+			dbRegistry, _, _ := unstructured.NestedString(hr.Object, "spec", "values", "trivy", "dbRegistry")
+			if registryHost(dbRegistry) != "mirror.local" {
+				t.Fatal(dbRegistry)
+			}
+		})
+	}
+}
+
 func applyAsUpdate(d *dynamicfake.FakeDynamicClient) {
 	d.PrependReactor("patch", "*", func(a ktesting.Action) (bool, runtime.Object, error) {
 		p := a.(ktesting.PatchAction)

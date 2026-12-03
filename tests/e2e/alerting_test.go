@@ -256,7 +256,7 @@ func TestAlerting(t *testing.T) {
 
 	// The generated ingest token; never logged.
 	ingest := get(secretGVR, notifierNS, "alert-notifier-ingest")
-	encoded := str(ingest, "data."+alertnotifier.IngestTokenKey)
+	encoded := dataKey(ingest, alertnotifier.IngestTokenKey)
 	tokenBytes, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil || len(tokenBytes) < 32 {
 		t.Fatal("ingest token missing (details redacted)")
@@ -378,7 +378,7 @@ func TestAlerting(t *testing.T) {
 	s.wait("read model shows the resolved incident", func() bool {
 		cm := get(cmGVR, notifierNS, alertnotifier.DefaultViewConfigMap)
 		var view alertnotifier.View
-		if json.Unmarshal([]byte(str(cm, "data."+alertnotifier.ViewKey)), &view) != nil {
+		if json.Unmarshal([]byte(dataKey(cm, alertnotifier.ViewKey)), &view) != nil {
 			return false
 		}
 		resolved, healthy := false, 0
