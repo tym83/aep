@@ -203,6 +203,7 @@ func TestMirrorAllCharts(t *testing.T) {
 		"aep-component-types":   {},
 		"aep-builds":            {"plane=workflow"},
 		"aep-itsm-bridge":       {"credentialsSecret=itsm", "config.organization=acme", "config.changeNamespace=tenant-acme"},
+		"aep-alert-notifier":    {"config.organization=acme", "config.destinations[0].name=oncall", "config.destinations[0].type=pagerduty", "config.destinations[0].secret=pagerduty-acme"},
 	}
 	paths, err := filepath.Glob("*/Chart.yaml")
 	if err != nil {

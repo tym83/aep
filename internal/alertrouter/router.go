@@ -14,12 +14,14 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/dynamic"
@@ -52,6 +54,26 @@ type Router struct {
 	http     *http.Client
 	mu       sync.Mutex
 	seen     map[string]time.Time
+	// notifier, when set, is the URL template of the organization alert
+	// notifiers; organizations with spec.alerting receive alerts there and
+	// the notifier forwards them to RCA. tokenFile holds the router's
+	// projected ServiceAccount token presented to the notifier.
+	notifier, tokenFile string
+}
+
+// WithNotifier forwards alerts of organizations with spec.alerting to their
+// notifier (template with {org}) authenticated with the projected token in
+// tokenFile, instead of directly to the SRE agent.
+func (s *Router) WithNotifier(template, tokenFile string) error {
+	if !strings.Contains(template, "{org}") || tokenFile == "" {
+		return fmt.Errorf("notifier URL template requires {org} and a token file")
+	}
+	u, err := url.Parse(strings.ReplaceAll(template, "{org}", "example"))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("invalid notifier URL template")
+	}
+	s.notifier, s.tokenFile = template, tokenFile
+	return nil
 }
 
 func New(c dynamic.Interface, template string, secret []byte, ca *x509.CertPool) (*Router, error) {
@@ -174,13 +196,25 @@ func (s *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "namespace is not an AEP organization", 403)
 		return
 	}
-	endpoint := strings.TrimSuffix(strings.ReplaceAll(s.template, "{org}", payload.Namespace), "/") + Path
+	template, token := s.template, ""
+	if _, alerting, _ := unstructured.NestedFieldNoCopy(org.Object, "spec", "alerting"); alerting && s.notifier != "" {
+		raw, err := os.ReadFile(s.tokenFile)
+		if err != nil || len(bytes.TrimSpace(raw)) == 0 {
+			http.Error(w, "notifier credential unavailable", 503)
+			return
+		}
+		template, token = s.notifier, string(bytes.TrimSpace(raw))
+	}
+	endpoint := strings.TrimSuffix(strings.ReplaceAll(template, "{org}", payload.Namespace), "/") + Path
 	req, err := http.NewRequestWithContext(r.Context(), "POST", endpoint, bytes.NewReader(body))
 	if err != nil {
 		http.Error(w, "invalid destination", 500)
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	resp, err := s.http.Do(req)
 	if err != nil {
 		http.Error(w, "agent unavailable", 502)

@@ -61,6 +61,9 @@ func (s *session) delete(ctx context.Context) error {
 	if e := s.cleanupITSM(ctx); e != nil {
 		return e
 	}
+	if e := s.cleanupAlerting(ctx); e != nil {
+		return e
+	}
 	if !s.o.Status.DeletionStarted {
 		// OpenChoreo keeps a DeploymentPipeline while any Project references it, so
 		// Projects must be gone before teardown starts, not only Components.
