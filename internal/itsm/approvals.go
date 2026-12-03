@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	api "github.com/tym83/aep/api/v1alpha1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // Approval is one CAB/ECAB decision recorded in the ITSM.
@@ -45,6 +46,30 @@ func (s *ServiceNow) ApprovalDecisions(ctx context.Context, ref string) ([]Appro
 		decisions = append(decisions, Approval{ID: string(a.ID), Approver: string(a.Approver), Decision: decision})
 	}
 	return decisions, nil
+}
+
+// ApprovalsOnce runs independently of snapshot discovery and vendor retries.
+// A large pending approval backlog must not delay creation of new mirrors.
+func (p *Poller) ApprovalsOnce(ctx context.Context) error {
+	if p.Approvals == nil || p.Notes == nil {
+		return nil
+	}
+	list := &api.ChangeRequestList{}
+	if err := p.Client.List(ctx, list, client.InNamespace(p.Namespace)); err != nil {
+		return err
+	}
+	var errs []error
+	for i := range list.Items {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		cr := &list.Items[i]
+		if cr.Spec.Organization != p.Organization || cr.CreationTimestamp.Time.Before(p.MirrorSince) {
+			continue
+		}
+		errs = append(errs, p.pollApprovals(ctx, cr, p.Organization+"/"+cr.Name))
+	}
+	return errors.Join(errs...)
 }
 
 // pollApprovals forwards ITSM decisions on pending changes to AEP as evidence

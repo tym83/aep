@@ -209,6 +209,9 @@ func run() error {
 			if err := notes.Retry(ctx); err != nil && !errors.Is(err, context.Canceled) {
 				log.Printf("ITSM note reconciliation: %v", err)
 			}
+			if err := poller.ApprovalsOnce(ctx); err != nil && !errors.Is(err, context.Canceled) {
+				log.Printf("ITSM approval reconciliation: %v", err)
+			}
 			select {
 			case <-ctx.Done():
 				return

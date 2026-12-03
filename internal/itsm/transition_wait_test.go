@@ -257,3 +257,59 @@ func TestWaitingSnapshotSupersededAndApprovalResumes(t *testing.T) {
 		t.Fatal("approval did not resume persisted delivery")
 	}
 }
+
+type approvalReaderFunc func(context.Context, string) ([]Approval, error)
+
+func (f approvalReaderFunc) ApprovalDecisions(ctx context.Context, ref string) ([]Approval, error) {
+	return f(ctx, ref)
+}
+
+func TestApprovalPollingDoesNotBlockMirrorDiscovery(t *testing.T) {
+	ctx := context.Background()
+	store := testStore(t)
+	_ = api.AddToScheme(store.Client.Scheme())
+	old := &api.ChangeRequest{ObjectMeta: metav1.ObjectMeta{Name: "old", Namespace: "tenant-acme"}, Spec: api.ChangeRequestSpec{Organization: "acme"}, Status: api.ChangeRequestStatus{Phase: api.PhasePending}}
+	if err := store.Client.Create(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	engine := &Engine{Store: store, Adapter: deliveryFunc(func(context.Context, Event, string) (string, error) { return "ref", nil })}
+	entered, release := make(chan struct{}), make(chan struct{})
+	p := &Poller{Client: store.Client, Engine: engine, Organization: "acme", Namespace: "tenant-acme", Notes: &Engine{}, Approvals: approvalReaderFunc(func(context.Context, string) ([]Approval, error) { close(entered); <-release; return nil, nil })}
+	if err := engine.Submit(ctx, NewEvent("change.updated", "change/acme/old", Change{ID: "acme/old", Request: old})); err != nil {
+		t.Fatal(err)
+	}
+	approvalsDone := make(chan error, 1)
+	go func() { approvalsDone <- p.ApprovalsOnce(ctx) }()
+	defer func() {
+		close(release)
+		if err := <-approvalsDone; err != nil {
+			t.Error(err)
+		}
+	}()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("approval read not started")
+	}
+	fresh := old.DeepCopy()
+	fresh.Name = "fresh"
+	fresh.ResourceVersion = ""
+	fresh.UID = ""
+	if err := store.Client.Create(ctx, fresh); err != nil {
+		t.Fatal(err)
+	}
+	discoveryDone := make(chan error, 1)
+	go func() { discoveryDone <- p.Once(ctx) }()
+	select {
+	case err := <-discoveryDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("approval backlog blocked discovery")
+	}
+	_, r, _ := store.get(ctx, "change/acme/fresh")
+	if !r.Done || r.Ref != "ref" {
+		t.Fatal("fresh mirror missing")
+	}
+}

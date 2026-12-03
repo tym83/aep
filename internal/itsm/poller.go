@@ -75,7 +75,6 @@ func (p *Poller) Once(ctx context.Context) error {
 		if known[event.Subject] != event.ID {
 			errs = append(errs, p.Engine.Enqueue(ctx, event))
 		}
-		errs = append(errs, p.pollApprovals(ctx, &cr, id))
 	}
 	if p.SyncCMDB {
 		g, err := p.Inventory(ctx)

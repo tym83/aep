@@ -351,7 +351,9 @@ Polling persists new snapshots before retries and skips unchanged snapshots usin
 one state list. Each retry pass processes at most 32 due records, oldest deadline
 first (new snapshots first), with four workers and a 30-second delivery timeout.
 Per-subject locks and fresh reads still serialize concurrent submissions/retries;
-waiting subjects do not serialize unrelated vendor calls.
+waiting subjects do not serialize unrelated vendor calls. Approval evidence polling
+runs in the separate AEP-note loop, so historical Pending changes cannot delay
+discovery or vendor delivery of new changes.
 
 `TestITSM` checks that the bridge stores an external `ref` for the requested
 subject without a terminal failure. It does not require `done`: the reference
