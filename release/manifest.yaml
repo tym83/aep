@@ -402,5 +402,5 @@ artifacts:
   ref: registry.k8s.io/kubectl
   signature: sha256:77ca989196efec4180f9ece74600f78388bf5dc6b514f0f26a7ecee0562ab8e8
   version: v1.36.0
-inputs: 1880b718f9dab7c93681205d164ef8ea7b8d5db3767cda16f3fc36a9e71f6065
+inputs: 9b81f6bc2f8133ba1e647c0e5b12d077d09a16543c8d4551878ae1e2d4dad335
 schema: 1
