@@ -1,0 +1,91 @@
+# kube-bench pods are the only workloads exempt from the host-access rule
+# (namespace {{ .Values.scanner.namespace }}, label aep.aenix.io/scanner:
+# kube-bench). This native guard, which no PolicyException can bypass, keeps
+# that exemption narrow: only the operator creates such Jobs, only the Job
+# controller creates their pods, and they may mount only listed host paths,
+# read-only, without privileges or host networking.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: aep-scanner-workloads
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ .Values.scanner.namespace }}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+      - apiGroups: [batch]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [jobs, cronjobs]
+  matchConditions:
+    - name: kube-bench
+      expression: >-
+        object.kind == 'Pod' ?
+        (has(object.metadata.labels) && object.metadata.labels.exists(k, k == 'aep.aenix.io/scanner' && object.metadata.labels[k] == 'kube-bench')) :
+        object.kind == 'Job' ?
+        (has(object.spec.template.metadata) && has(object.spec.template.metadata.labels) && object.spec.template.metadata.labels.exists(k, k == 'aep.aenix.io/scanner' && object.spec.template.metadata.labels[k] == 'kube-bench')) :
+        true
+  variables:
+    - name: spec
+      expression: "object.kind == 'Pod' ? object.spec : object.kind == 'Job' ? object.spec.template.spec : object.spec.jobTemplate.spec.template.spec"
+  validations:
+    - expression: "object.kind != 'CronJob'"
+      message: Scanner workloads are Jobs created by the AEP operator.
+    - expression: "object.kind != 'Job' || request.userInfo.username == '{{ .Values.scanner.operatorUsername }}'"
+      message: Only the AEP operator creates kube-bench Jobs.
+    - expression: >-
+        object.kind != 'Pod' ||
+        (request.userInfo.username in ['system:serviceaccount:kube-system:job-controller', 'system:kube-controller-manager'] &&
+        has(object.metadata.ownerReferences) && object.metadata.ownerReferences.exists(r, r.kind == 'Job' && r.apiVersion == 'batch/v1'))
+      message: kube-bench pods are created only by the Job controller for operator Jobs.
+    - expression: >-
+        !has(variables.spec.volumes) || variables.spec.volumes.all(v, !has(v.hostPath) || v.hostPath.path in {{ .Values.scanner.hostPaths | toJson }})
+      message: kube-bench may mount only the listed host paths.
+    - expression: >-
+        variables.spec.containers.all(c, !has(c.volumeMounts) || c.volumeMounts.all(m, has(m.readOnly) && m.readOnly))
+      message: kube-bench host mounts must be read-only.
+    - expression: "!has(variables.spec.initContainers) && !has(variables.spec.ephemeralContainers)"
+      message: kube-bench pods run a single container.
+    - expression: >-
+        variables.spec.containers.all(c, !has(c.securityContext) || ((!has(c.securityContext.privileged) || !c.securityContext.privileged) && (!has(c.securityContext.allowPrivilegeEscalation) || !c.securityContext.allowPrivilegeEscalation)))
+      message: kube-bench runs without privileges.
+    - expression: "(!has(variables.spec.hostNetwork) || !variables.spec.hostNetwork) && (!has(variables.spec.hostIPC) || !variables.spec.hostIPC)"
+      message: kube-bench needs only the host PID namespace.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: aep-scanner-workloads
+spec:
+  policyName: aep-scanner-workloads
+  validationActions: [Deny]
+---
+# The operator collects trivy-operator reports cluster-wide (list only; reports
+# hold no secret contents because exposed-secret scanning stays disabled).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: aep-scan-collector
+rules:
+  - apiGroups: [aquasecurity.github.io]
+    resources: [vulnerabilityreports, configauditreports]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: aep-scan-collector
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: aep-scan-collector
+subjects:
+  - kind: ServiceAccount
+    name: aep-operator
+    namespace: aep-system

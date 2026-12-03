@@ -88,6 +88,7 @@ jobs:
           helm pull oci://quay.io/strimzi-helm/strimzi-kafka-operator --version 0.50.0 --untar --untardir release/.cache
           helm pull oci://cr.openchoreo.dev/openchoreo/helm-charts/openchoreo-control-plane --version 1.4.0-m.3 --untar --untardir release/.cache
           helm pull oci://ghcr.io/external-secrets/charts/external-secrets --version 2.0.1 --untar --untardir release/.cache
+          helm pull oci://ghcr.io/aquasecurity/helm-charts/trivy-operator --version 0.32.1 --untar --untardir release/.cache
       - name: Check immutable release inventory offline
         run: go run ./cmd/aep-release manifest --check
       - name: Verify mirrored manifests and disconnected transfer

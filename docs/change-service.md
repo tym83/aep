@@ -216,10 +216,13 @@ client (confidential, service accounts only) and the Secret by hand.
 
 ## Known limitations and open questions
 
-- `resource-restore`, `credential-rotate`, `policy-exception`,
+- `resource-restore`, `credential-rotate`,
   `organization-change`, `machine-approve`,
   `machine-decommission` return `NotImplemented`; `breakglass` records
   without granting (`change.Granter` is the extension point).
+- `policy-exception` is executed by the AEP operator, which holds the tier
+  credentials: the change stays in `Applying` until the operator records the
+  created exception (see [compliance](compliance.md#policy-exceptions)).
 - Approval quorum is 1; per-organization quorum and ordered approvals
   (design 5.6) need the `Organization` CRD, which does not exist yet.
 - Freeze windows are not enforced; they also need organization settings.

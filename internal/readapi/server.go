@@ -67,6 +67,8 @@ func New(c client.Reader, apps dynamic.Interface, verifier authn.Verifier, orgNa
 	s.mux.HandleFunc("GET /v1/organizations/{org}/services", s.withAuth(s.organization(s.services, []string{"developer", "platform", "approver", "admin", "auditor"})))
 	s.mux.HandleFunc("GET /v1/organizations/{org}/changes", s.withAuth(s.organization(s.changes, []string{"approver", "auditor"})))
 	s.mux.HandleFunc("GET /v1/organizations/{org}/compliance", s.withAuth(s.compliance))
+	s.mux.HandleFunc("GET /v1/organizations/{org}/compliance/findings", s.withAuth(s.complianceFindings))
+	s.mux.HandleFunc("GET /v1/organizations/{org}/compliance/runs/{id}", s.withAuth(s.complianceRun))
 	// Every member may see the organization's incidents and paging health.
 	s.mux.HandleFunc("GET /v1/organizations/{org}/alerts", s.withAuth(s.organization(s.alerts, nil)))
 	// Any member may ask; logs:view for the environment decides.

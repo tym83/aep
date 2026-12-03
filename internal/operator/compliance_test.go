@@ -37,7 +37,7 @@ func TestExceptionExpiry(t *testing.T) {
 		return false, nil, nil
 	})
 	c := &Cluster{Dynamic: d}
-	if err := cleanExceptions(context.Background(), c, metav1.NewTime(now)); err != nil {
+	if _, err := cleanExceptions(context.Background(), c, metav1.NewTime(now)); err != nil {
 		t.Fatal(err)
 	}
 	for _, av := range []string{"kyverno.io/v2", "policies.kyverno.io/v1beta1"} {

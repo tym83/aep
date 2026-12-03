@@ -153,6 +153,9 @@ type OrganizationSpec struct {
 	GitOps   *GitOpsSpec   `json:"gitops,omitempty"`
 	// ITSM, when set, makes the operator run the organization's ITSM bridge.
 	ITSM *ITSMSpec `json:"itsm,omitempty"`
+	// Compliance, when set, makes the operator run vulnerability and CIS
+	// scanners in the configured tiers.
+	Compliance *ComplianceSpec `json:"compliance,omitempty"`
 	// Alerting, when set, makes the operator run the organization's alert
 	// notifier (docs/alerting.md).
 	Alerting     *AlertingSpec       `json:"alerting,omitempty"`

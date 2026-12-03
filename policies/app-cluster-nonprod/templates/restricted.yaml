@@ -15,6 +15,13 @@ spec:
         any:
           - resources:
               namespaces: [kube-system, "cozy-*", "openchoreo-*", kyverno, aep-system, "workflows-*"]
+          # kube-bench needs hostPID and read-only host mounts; the baseline
+          # bundle's aep-scanner-workloads admission guard restricts it.
+          - resources:
+              namespaces: [{{ .Values.scannerNamespace | quote }}]
+              selector:
+                matchLabels:
+                  aep.aenix.io/scanner: kube-bench
       validate:
         message: Nonproduction workloads must satisfy restricted Pod Security.
         podSecurity:

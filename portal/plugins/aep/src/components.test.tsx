@@ -260,6 +260,175 @@ it('does not show a successful compliance result before the first collection', a
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
 });
 
+const scanTier = {
+  tier: 'nonprod',
+  stale: false,
+  snapshot: null,
+  scanStale: false,
+  scan: {
+    schemaVersion: 1,
+    tier: 'nonprod',
+    collectedAt: '2026-12-01T10:00:00Z',
+    trivy: {
+      state: 'Completed',
+      scannerVersion: '0.69.3',
+      dbRepository: 'mirror.local/trivy-db',
+      newestReport: '2026-12-01T09:00:00Z',
+      coverage: { expected: 4, assessed: 3 },
+      vulnerabilities: { critical: 2, high: 1, medium: 0, low: 0, unknown: 0 },
+      configuration: { critical: 0, high: 0, medium: 5, low: 1, unknown: 0 },
+      images: 3,
+    },
+    cis: {
+      state: 'Completed',
+      benchmark: 'cis-2.0',
+      coverage: { expected: 2, assessed: 2 },
+      totals: { pass: 40, fail: 2, warn: 3, info: 0, notAssessed: 4 },
+      runs: [
+        {
+          id: 'nonprod-cis-20261201t100000',
+          state: 'Completed',
+          startedAt: '2026-12-01T10:00:00Z',
+          completedAt: '2026-12-01T10:02:00Z',
+          totals: { pass: 40, fail: 2, warn: 3, info: 0, notAssessed: 4 },
+        },
+      ],
+    },
+    exceptions: [],
+    findingsTotal: 3,
+    findingPages: 1,
+    findingsTruncated: false,
+  },
+};
+
+it('shows scan coverage, freshness and CIS runs', async () => {
+  const { CISSummary, ScanSummaryCard } = await import('./components');
+  const open = jest.fn();
+  render(
+    <>
+      <CISSummary tier={scanTier} onOpenRun={open} />
+      <ScanSummaryCard tier={scanTier} kind="vulnerability" />
+    </>,
+  );
+  expect(screen.getByText(/Nodes assessed: 2 of 2/)).toBeInTheDocument();
+  expect(screen.getByText(/Workloads scanned: 3 of 4/)).toBeInTheDocument();
+  expect(screen.getByText(/mirror.local\/trivy-db/)).toBeInTheDocument();
+  expect(
+    screen.getByRole('table', { name: 'Vulnerabilities in 3 images' }),
+  ).toHaveTextContent('21000');
+  fireEvent.click(
+    screen.getByRole('button', { name: 'nonprod-cis-20261201t100000' }),
+  );
+  expect(open).toHaveBeenCalledWith('nonprod-cis-20261201t100000');
+});
+
+it('treats a missing or stale scan summary as unknown', async () => {
+  const { ScanSummaryCard, CISSummary } = await import('./components');
+  render(
+    <>
+      <ScanSummaryCard
+        tier={{ ...scanTier, scan: null }}
+        kind="configuration"
+      />
+      <CISSummary
+        tier={{ ...scanTier, scanStale: true }}
+        onOpenRun={jest.fn()}
+      />
+    </>,
+  );
+  const statuses = screen.getAllByRole('status').map(s => s.textContent);
+  expect(statuses).toContain(
+    'No scan summary for nonprod yet — scan results are unknown.',
+  );
+  expect(statuses).toContain(
+    'The nonprod scan summary is stale — scan results are unknown.',
+  );
+});
+
+it('renders vulnerability findings with the fixed version and image digest', async () => {
+  const { FindingsTable } = await import('./components');
+  render(
+    <FindingsTable
+      kind="vulnerability"
+      page={{
+        items: [
+          {
+            tier: 'nonprod',
+            kind: 'vulnerability',
+            severity: 'CRITICAL',
+            id: 'CVE-2021-36159',
+            namespace: 'shop',
+            workload: 'ReplicaSet/web',
+            image: 'docker.io/library/alpine:3.14.0',
+            digest: 'sha256:abc',
+            package: 'apk-tools',
+            installedVersion: '2.12.5-r1',
+            fixedVersion: '2.12.6-r0',
+          },
+        ],
+        total: 1,
+        nextCursor: '',
+        stale: false,
+        truncated: false,
+        configured: true,
+      }}
+    />,
+  );
+  const row = screen.getByRole('table', { name: 'vulnerability findings' });
+  expect(row).toHaveTextContent('CVE-2021-36159');
+  expect(row).toHaveTextContent('2.12.6-r0');
+  expect(row).toHaveTextContent('alpine:3.14.0@sha256:abc');
+});
+
+it('renders CIS sections that are not assessed with their reason', async () => {
+  const { CISRunDetails } = await import('./components');
+  render(
+    <CISRunDetails
+      run={{
+        id: 'nonprod-cis-20261201t100000',
+        tier: 'nonprod',
+        benchmark: 'cis-2.0',
+        scannerVersion: 'v0.17.0',
+        state: 'Completed',
+        startedAt: '2026-12-01T10:00:00Z',
+        completedAt: '2026-12-01T10:02:00Z',
+        nodes: [{ name: 'worker-a', state: 'Completed' }],
+        sections: [
+          {
+            id: '1',
+            text: 'Control Plane Components',
+            state: 'not-assessed',
+            reason: 'hosted control plane',
+            counts: { pass: 0, fail: 0, warn: 0, info: 0, notAssessed: 1 },
+          },
+          {
+            id: '4',
+            text: 'Worker Nodes',
+            state: 'assessed',
+            counts: { pass: 20, fail: 1, warn: 2, info: 0, notAssessed: 0 },
+          },
+        ],
+        controls: [
+          {
+            id: '4.1.1',
+            section: '4',
+            text: 'kubelet service file permissions',
+            status: 'FAIL',
+            failNodes: 1,
+            warnNodes: 0,
+          },
+        ],
+        controlsTruncated: false,
+        totals: { pass: 20, fail: 1, warn: 2, info: 0, notAssessed: 1 },
+      }}
+    />,
+  );
+  expect(
+    screen.getByText(/Not assessed: hosted control plane/),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/4.1.1 FAIL/)).toBeInTheDocument();
+});
+
 it('shows coverage and unallocated cost without hiding missing hours', () => {
   render(
     <CostTable

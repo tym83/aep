@@ -73,6 +73,20 @@ func MirrorValues(chart, mirror string, values M) M {
 	case StrimziChart:
 		// Operand images (brokers, entity operator) derive from the same registry.
 		values["defaultImageRegistry"] = mirror + "/quay.io"
+	case TrivyOperatorChart:
+		// Scanner images and the configuration checks bundle come from the
+		// image mirror; databases too unless spec.compliance names a source.
+		for _, path := range [][]string{{"image", "registry"}, {"trivy", "image", "registry"}, {"policiesBundle", "registry"}} {
+			setMap(values, path, mirror+"/"+trivyUpstreamRegistry)
+		}
+		setMap(values, []string{"nodeCollector", "registry"}, mirror+"/ghcr.io")
+		trivy, _ := values["trivy"].(map[string]any)
+		for _, key := range []struct{ registry, repository, upstream string }{{"dbRegistry", "dbRepository", trivyDBRepository}, {"javaDbRegistry", "javaDbRepository", trivyJavaDBRepository}} {
+			if trivy == nil || trivy[key.registry] == nil {
+				setMap(values, []string{"trivy", key.registry}, mirror)
+				setMap(values, []string{"trivy", key.repository}, trivyUpstreamRegistry+"/"+key.upstream)
+			}
+		}
 	case "kyverno":
 		// Do not use global.image.registry: hooks use ghcr.io instead of reg.kyverno.io.
 		for _, path := range [][]string{{"admissionController", "initContainer", "image"}, {"admissionController", "container", "image"}, {"backgroundController", "image"}, {"cleanupController", "image"}, {"reportsController", "image"}, {"crds", "migration", "image"}} {
@@ -103,7 +117,7 @@ func DeliveryCharts() []DeliveryChart {
 		DeliveryChart{Name: "klusterlet", Version: KlusterletVersion, URL: KlusterletChartOCI, Namespace: "open-cluster-management-agent", Target: TargetFleet},
 		DeliveryChart{Name: "kyverno", Version: KyvernoChartVersion, URL: "oci://ghcr.io/kyverno/charts/kyverno", Namespace: "kyverno", Target: TargetTier},
 		DeliveryChart{Name: "argo-cd", Version: ArgoCDChartVersion, URL: ArgoCDChartOCI, Namespace: "argocd", Target: TargetTier},
-		externalSecretsChart)
+		externalSecretsChart, trivyDeliveryChart)
 }
 
 // ReleaseValues is the same chart configuration used by reconciliation, with
@@ -120,6 +134,9 @@ func ReleaseValues(chart string) M {
 	}
 	if chart == StrimziChart {
 		return PinValues(chart, StrimziValues())
+	}
+	if chart == TrivyOperatorChart {
+		return PinValues(chart, TrivyValues(&api.TrivyScanSpec{Enabled: true}, Options{}))
 	}
 	if chart == ControlPlaneChart {
 		return PinValues(chart, ControlPlaneValues(inventoryControlPlane))
@@ -215,6 +232,9 @@ func PinValues(chart string, values M) M {
 		for _, key := range []string{"kafka", "kafkaConnect", "kafkaMirrorMaker2", "kafkaExporter", "cruiseControl"} {
 			pin("quay.io/strimzi/kafka", key, "image", "tag")
 		}
+	case TrivyOperatorChart:
+		pin("mirror.gcr.io/aquasec/trivy-operator", "image", "tag")
+		pin("mirror.gcr.io/aquasec/trivy", "trivy", "image", "tag")
 	case "kyverno":
 		for _, p := range []struct {
 			repo string
@@ -266,6 +286,9 @@ func PullSecretValues(chart, namespace string, values M) M {
 	switch chart {
 	case "kyverno", "argo-cd", "openchoreo-data-plane", ControlPlaneChart, ExternalSecretsChart:
 		setMap(values, []string{"global", "imagePullSecrets"}, refs)
+	case TrivyOperatorChart:
+		setMap(values, []string{"image", "pullSecrets"}, refs)
+		setMap(values, []string{"trivy", "image", "imagePullSecret"}, MirrorPullSecret)
 	case StrimziChart:
 		// The operator also passes these to every operand pod (STRIMZI_IMAGE_PULL_SECRETS).
 		setMap(values, []string{"image", "imagePullSecrets"}, refs)

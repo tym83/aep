@@ -1,1 +1,3 @@
-{}
+# kube-bench pods (docs/compliance.md) are exempt from restricted Pod Security
+# only in this namespace; the baseline bundle's admission guard limits them.
+scannerNamespace: aep-scanning

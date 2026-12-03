@@ -261,7 +261,7 @@ func (r *Reconciler) applying(ctx context.Context, cr *api.ChangeRequest, now ti
 		return ctrl.Result{}, r.save(ctx, cr)
 	}
 	r.releaseLease(ctx, cr)
-	if ocapi.Permanent(e) {
+	if permanent(e) {
 		cr.Status.Attempts++
 		r.setCondition(cr, "Applied", metav1.ConditionFalse, "ApplyFailed", e.Error())
 		return r.transition(ctx, cr, api.PhaseFailed, "ApplyFailed", e.Error())

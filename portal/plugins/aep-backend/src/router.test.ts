@@ -63,6 +63,29 @@ describe('AEP proxy', () => {
       }),
     );
   });
+  it('forwards only supported compliance findings filters and run ids', async () => {
+    upstream.mockImplementation(async () => new Response('{"items":[]}'));
+    await request(app)
+      .get(
+        '/v1/organizations/acme/compliance/findings?kind=vulnerability&severity=CRITICAL&cursor=50&url=http://evil',
+      )
+      .set('x-openchoreo-token', 'user-token');
+    expect(upstream).toHaveBeenLastCalledWith(
+      'http://read/v1/organizations/acme/compliance/findings?kind=vulnerability&severity=CRITICAL&cursor=50',
+      expect.anything(),
+    );
+    await request(app)
+      .get('/v1/organizations/acme/compliance/runs/nonprod-cis-20261201t100000')
+      .set('x-openchoreo-token', 'user-token');
+    expect(upstream).toHaveBeenLastCalledWith(
+      'http://read/v1/organizations/acme/compliance/runs/nonprod-cis-20261201t100000',
+      expect.anything(),
+    );
+    const rejected = await request(app)
+      .get('/v1/organizations/acme/compliance/runs/..%2F..%2Fme')
+      .set('x-openchoreo-token', 'user-token');
+    expect(rejected.status).toBe(404);
+  });
   it('routes alerts to the read API with only the status filter', async () => {
     await request(app)
       .get('/v1/organizations/acme/alerts?status=firing&url=http://evil')

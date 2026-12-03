@@ -160,21 +160,6 @@ func requireOrgChange(_ api.ChangeRequestSpec, d map[string]any, _ time.Time) er
 	return nil
 }
 
-func requirePolicyException(_ api.ChangeRequestSpec, d map[string]any, now time.Time) error {
-	if s, _ := d["policy"].(string); s == "" {
-		return fmt.Errorf("desired.policy is required")
-	}
-	if s, _ := d["owner"].(string); s == "" {
-		return fmt.Errorf("desired.owner is required: every exception has an owner")
-	}
-	expires, _ := d["expires"].(string)
-	t, e := time.Parse(time.RFC3339, expires)
-	if e != nil || !t.After(now) {
-		return fmt.Errorf("desired.expires must be a future RFC 3339 timestamp: exceptions always have a deadline")
-	}
-	return nil
-}
-
 // SourceVCS is the kind of a ChangeRequest that a merged merge request or
 // pull request of the organization repository requested.
 const SourceVCS = "VCS"
