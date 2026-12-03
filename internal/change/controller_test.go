@@ -2,6 +2,7 @@ package change
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -119,14 +120,20 @@ func TestPromoteFlowEndToEnd(t *testing.T) {
 		t.Fatalf("expected Validated condition, got %+v", got.Status.Conditions)
 	}
 
-	// No approval yet: stays pending, and the before state is captured.
-	got = h.step(t)
-	phaseIs(t, got, api.PhasePending)
+	// The before state is captured in the same write that publishes Pending.
 	if got.Status.TargetKey == "" || len(got.Status.Before) != 1 || got.Status.Before[0].Exists {
 		t.Fatalf("expected target key and a missing-binding snapshot, got %+v", got.Status)
 	}
 	if got.Status.RollbackPlan == nil || got.Status.RollbackPlan.Action != "undeploy" {
 		t.Fatalf("expected an undeploy rollback plan, got %+v", got.Status.RollbackPlan)
+	}
+
+	// No approval yet: stays pending without another write.
+	published := got.ResourceVersion
+	got = h.step(t)
+	phaseIs(t, got, api.PhasePending)
+	if got.ResourceVersion != published {
+		t.Fatalf("a pending requeue rewrote the change: resourceVersion %s -> %s", published, got.ResourceVersion)
 	}
 
 	h.decide(t, approval("bob", []string{"aep-acme-approver"}, DecisionApprove, testNow))
@@ -148,6 +155,57 @@ func TestPromoteFlowEndToEnd(t *testing.T) {
 	if len(h.oc.CallsMade()) != before {
 		t.Fatal("terminal changes must not touch OpenChoreo")
 	}
+}
+
+// TestPendingIsStableForIfMatchDecisions guards the decision contract: an
+// approver reads a Pending change and decides with If-Match on that
+// resourceVersion, so reconciles of an undecided change must not rewrite it.
+func TestPendingIsStableForIfMatchDecisions(t *testing.T) {
+	cr := changeRequest("chg-1", promoteSpec(api.ModelNormal, "api-1.0.0"), "", testNow)
+	h := newHarness(t, &cr)
+	h.name = types.NamespacedName{Namespace: "tenant-acme", Name: "chg-1"}
+
+	read := h.step(t)
+	phaseIs(t, read, api.PhasePending)
+	for i := 0; i < 3; i++ {
+		h.now = h.now.Add(time.Minute)
+		if got := h.step(t); got.ResourceVersion != read.ResourceVersion {
+			t.Fatalf("reconcile %d rewrote the pending change: resourceVersion %s -> %s", i, read.ResourceVersion, got.ResourceVersion)
+		}
+	}
+	// A decision made against the published read succeeds.
+	read.Status.Approvals = append(read.Status.Approvals, approval("bob", []string{"aep-acme-approver"}, DecisionApprove, h.now))
+	if e := h.cl.Status().Update(context.Background(), read); e != nil {
+		t.Fatalf("decision against the published resourceVersion failed: %v", e)
+	}
+}
+
+// TestSnapshotRetriedWhilePending keeps the old fallback: when the before
+// state cannot be read at validation, the change is still published and the
+// pending reconcile captures it later.
+func TestSnapshotRetriedWhilePending(t *testing.T) {
+	cr := changeRequest("chg-1", promoteSpec(api.ModelNormal, "api-1.0.0"), "", testNow)
+	h := newHarness(t, &cr)
+	h.name = types.NamespacedName{Namespace: "tenant-acme", Name: "chg-1"}
+	h.r.API = failingFactory{}
+
+	got := h.step(t)
+	phaseIs(t, got, api.PhasePending)
+	if got.Status.Before != nil {
+		t.Fatalf("expected no snapshot while OpenChoreo is unavailable, got %+v", got.Status.Before)
+	}
+	h.r.API = fakeFactory{h.occ}
+	got = h.step(t)
+	phaseIs(t, got, api.PhasePending)
+	if len(got.Status.Before) != 1 {
+		t.Fatalf("expected the pending reconcile to capture the snapshot, got %+v", got.Status.Before)
+	}
+}
+
+type failingFactory struct{}
+
+func (failingFactory) For(context.Context, string) (*ocapi.Client, error) {
+	return nil, errors.New("openchoreo unavailable")
 }
 
 func TestStandardRollbackAutoApproved(t *testing.T) {
