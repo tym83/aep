@@ -31,6 +31,7 @@ func New(endpoint, bucket, prefix string) (*Store, error) {
 	c, e := minio.New(strings.TrimPrefix(endpoint, "https://"), &minio.Options{Secure: true, Region: region, Creds: credentials.NewEnvAWS()})
 	return &Store{c, bucket, strings.Trim(prefix, "/")}, e
 }
+
 // NewStatic is New with explicit credentials, region and transport, for a
 // destination whose credentials come from a Secret rather than the process
 // environment.

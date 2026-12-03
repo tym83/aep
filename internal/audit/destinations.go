@@ -156,7 +156,7 @@ func (s SplunkHEC) waitAck(ctx context.Context, id int64) error {
 // bulk create operation; the sealed hash is the document ID, so a retried
 // event is a 409 conflict and counts as delivered.
 type Elastic struct {
-	URL, DataStream, Pipeline string
+	URL, DataStream, Pipeline  string
 	APIKey, Username, Password string
 	Client                     *http.Client
 	DeadLetters                ObjectWriter

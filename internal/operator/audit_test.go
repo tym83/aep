@@ -185,9 +185,13 @@ func TestAuditSourcesAndDelivery(t *testing.T) {
 			st.Destinations[0].ConsecutiveFailures = 2
 			st.Destinations[0].LastError = &audit.ErrorStatus{Class: "auth", HTTPStatus: 403, At: ts(0)}
 		},
-		"BacklogOverflow": func(st *audit.OrgStatus) { st.Destinations[1].Dropped, st.Destinations[1].LastDropAt = 3, ts(10*time.Minute) },
-		"DeliveryLagging": func(st *audit.OrgStatus) { st.Destinations[1].Backlog, st.Destinations[1].OldestPendingAt = 9, ts(6*time.Minute) },
-		"StatusStale":     func(st *audit.OrgStatus) { st.UpdatedAt = ts(time.Hour) },
+		"BacklogOverflow": func(st *audit.OrgStatus) {
+			st.Destinations[1].Dropped, st.Destinations[1].LastDropAt = 3, ts(10*time.Minute)
+		},
+		"DeliveryLagging": func(st *audit.OrgStatus) {
+			st.Destinations[1].Backlog, st.Destinations[1].OldestPendingAt = 9, ts(6*time.Minute)
+		},
+		"StatusStale": func(st *audit.OrgStatus) { st.UpdatedAt = ts(time.Hour) },
 	} {
 		bad := st
 		bad.Destinations = append([]audit.DestinationStatus(nil), st.Destinations...)
