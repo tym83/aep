@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	api "github.com/tym83/aep/api/v1alpha1"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +27,9 @@ type Receipt struct {
 	Until  time.Time `json:"until"`
 }
 type Record struct {
+	// Waiting and Waits describe vendor workflow checks, not delivery failures.
+	Waiting  bool               `json:"waiting,omitempty"`
+	Waits    int                `json:"waits,omitempty"`
 	Snapshot json.RawMessage    `json:"snapshot,omitempty"`
 	Receipts map[string]Receipt `json:"receipts,omitempty"`
 	Event    Event              `json:"event"`
@@ -75,11 +80,13 @@ type Adapter interface {
 // Engine serializes each subject and records successful or terminal outcomes.
 // A single active process is required; the chart uses Recreate and one replica.
 type Engine struct {
-	Store   Store
-	Adapter Adapter
-	mu      sync.Mutex
-	locks   map[string]*subjectLock
-	Now     func() time.Time
+	// ChangeNamespace enables existence checks for polled outbound changes.
+	ChangeNamespace string
+	Store           Store
+	Adapter         Adapter
+	mu              sync.Mutex
+	locks           map[string]*subjectLock
+	Now             func() time.Time
 }
 
 type subjectLock struct {
@@ -133,6 +140,15 @@ func (e *Engine) now() time.Time {
 	return time.Now()
 }
 func (e *Engine) Submit(ctx context.Context, event Event) error {
+	return e.submit(ctx, event, true)
+}
+
+// Enqueue persists the newest snapshot without letting vendor latency delay discovery.
+func (e *Engine) Enqueue(ctx context.Context, event Event) error {
+	return e.submit(ctx, event, false)
+}
+
+func (e *Engine) submit(ctx context.Context, event Event, deliver bool) error {
 	if err := event.Validate(); err != nil {
 		return err
 	}
@@ -181,13 +197,49 @@ func (e *Engine) Submit(ctx context.Context, event Event) error {
 			return err
 		}
 	}
+	if !deliver {
+		return nil
+	}
 	return e.deliver(ctx, cm, r)
 }
 func (e *Engine) deliver(ctx context.Context, cm *corev1.ConfigMap, r Record) error {
 	if e.now().Before(r.Next) {
+		if r.Waiting {
+			return nil
+		}
 		return ErrBusy
 	}
-	ref, err := e.Adapter.Deliver(ctx, r.Event, r.Ref)
+	ref, err := r.Ref, error(nil)
+	// A deleted source cannot make progress. Keep a durable receipt instead of
+	// repeatedly creating/updating an external change from an orphaned snapshot.
+	if e.ChangeNamespace != "" && (r.Event.Type == "change.updated" || r.Event.Type == "change.created") {
+		var c Change
+		if err = json.Unmarshal(r.Event.Data, &c); err == nil && c.Request != nil && c.Request.Name != "" {
+			current := &api.ChangeRequest{}
+			err = e.Store.Client.Get(ctx, client.ObjectKey{Namespace: e.ChangeNamespace, Name: c.Request.Name}, current)
+			if apierrors.IsNotFound(err) || (err == nil && c.Request.UID != "" && current.UID != c.Request.UID) {
+				err = &HTTPError{Status: 410}
+			}
+		}
+	}
+	if err == nil {
+		deliveryCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		ref, err = e.Adapter.Deliver(deliveryCtx, r.Event, r.Ref)
+		cancel()
+	}
+	var waiting *TransitionWait
+	r.Waiting = errors.As(err, &waiting)
+	if r.Waiting {
+		r.Waits++
+		r.Attempts = 0
+		// Terminal AEP snapshots cannot wait indefinitely on vendor approval.
+		if waiting.Terminal && r.Waits >= 8 {
+			err = &HTTPError{Status: 409}
+			r.Waiting = false
+		}
+	} else if err == nil {
+		r.Waits = 0
+	}
 	if ref != "" {
 		r.Ref = ref
 	}
@@ -203,12 +255,17 @@ func (e *Engine) deliver(ctx context.Context, cm *corev1.ConfigMap, r Record) er
 		r.Receipts[r.Event.ID] = Receipt{Status: r.Failure, Hash: Digest(append([]byte(r.Event.Type), r.Event.Data...)), Until: e.now().Add(7 * 24 * time.Hour)}
 		r.Attempts = 0
 		r.Next = time.Time{}
+	} else if r.Waiting {
+		r.Next = e.now().Add(time.Second * time.Duration(min(300, 30<<min(r.Waits-1, 4))))
 	} else {
 		r.Attempts++
 		r.Next = e.now().Add(time.Second * time.Duration(1<<min(r.Attempts, 8)))
 	}
 	if saveErr := e.Store.save(ctx, cm, r); saveErr != nil {
 		return fmt.Errorf("persist delivery outcome: %w", saveErr)
+	}
+	if r.Waiting {
+		return nil
 	}
 	return err
 }
@@ -217,48 +274,100 @@ func (e *Engine) Retry(ctx context.Context) error {
 	if err := e.Store.Client.List(ctx, list, client.InNamespace(e.Store.Namespace), client.MatchingLabels{"aep.aenix.io/itsm-state": "true", "aep.aenix.io/itsm-scope": Digest([]byte(e.Store.Scope))[:32]}); err != nil {
 		return err
 	}
+	// Oldest due work first; fresh snapshots have a zero Next. Bound each pass
+	// so a backlog cannot hold up discovery on the next polling interval.
+	type work struct {
+		cm     corev1.ConfigMap
+		record Record
+	}
+	jobs := []work{}
 	var errs []error
-	for i := range list.Items {
-		cm := &list.Items[i]
+	for _, cm := range list.Items {
 		var r Record
 		if err := json.Unmarshal([]byte(cm.Data["state"]), &r); err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		if r.Event.ID == "" && r.Event.Subject == "" && r.Event.Type == "" && (len(r.Event.Data) == 0 || string(r.Event.Data) == "null") {
-			// A record without an event holds nothing to deliver or deduplicate;
-			// left in place it fails validation on every retry pass forever.
-			if err := e.Store.Client.Delete(ctx, cm); err != nil && !apierrors.IsNotFound(err) {
+		if r.Event.ID != "" || r.Event.Subject != "" || r.Event.Type != "" || (len(r.Event.Data) > 0 && string(r.Event.Data) != "null") {
+			if err := r.Event.Validate(); err != nil {
 				errs = append(errs, err)
+				continue
 			}
-			continue
-		}
-		if err := r.Event.Validate(); err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		unlock := e.lock(r.Event.Subject)
-		cm, r, err := e.Store.get(ctx, r.Event.Subject)
-		if err != nil {
-			unlock()
-			errs = append(errs, err)
-			continue
 		}
 		if r.Done {
-			expired := true
+			retained := false
 			for _, receipt := range r.Receipts {
 				if e.now().Before(receipt.Until) {
-					expired = false
+					retained = true
 				}
 			}
-			if expired {
-				errs = append(errs, e.Store.Client.Delete(ctx, cm))
+			if retained {
+				continue
+			}
+		} else if e.now().Before(r.Next) {
+			continue
+		}
+		jobs = append(jobs, work{cm, r})
+	}
+	sort.SliceStable(jobs, func(i, j int) bool {
+		if jobs[i].record.Done != jobs[j].record.Done {
+			return !jobs[i].record.Done
+		}
+		return jobs[i].record.Next.Before(jobs[j].record.Next)
+	})
+	if len(jobs) > 32 {
+		jobs = jobs[:32]
+	}
+	results := make([]error, len(jobs))
+	var wg sync.WaitGroup
+	queue := make(chan int)
+	for range min(4, len(jobs)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range queue {
+				results[i] = e.retryRecord(ctx, &jobs[i].cm, jobs[i].record)
+			}
+		}()
+	}
+	for i := range jobs {
+		queue <- i
+	}
+	close(queue)
+	wg.Wait()
+	return errors.Join(append(errs, results...)...)
+}
+
+func (e *Engine) retryRecord(ctx context.Context, cm *corev1.ConfigMap, r Record) error {
+	if r.Event.ID == "" && r.Event.Subject == "" && r.Event.Type == "" && (len(r.Event.Data) == 0 || string(r.Event.Data) == "null") {
+		if err := e.Store.Client.Delete(ctx, cm); err != nil && !apierrors.IsNotFound(err) {
+			return err
+		}
+		return nil
+	}
+	if err := r.Event.Validate(); err != nil {
+		return err
+	}
+	unlock := e.lock(r.Event.Subject)
+	defer unlock()
+	cm, r, err := e.Store.get(ctx, r.Event.Subject)
+	if err != nil {
+		return err
+	}
+	if r.Done {
+		for _, receipt := range r.Receipts {
+			if e.now().Before(receipt.Until) {
+				return nil
 			}
 		}
-		if !r.Done && !e.now().Before(r.Next) {
-			errs = append(errs, e.deliver(ctx, cm, r))
+		err = e.Store.Client.Delete(ctx, cm)
+		if apierrors.IsNotFound(err) {
+			return nil
 		}
-		unlock()
+		return err
 	}
-	return errors.Join(errs...)
+	if e.now().Before(r.Next) {
+		return nil
+	}
+	return e.deliver(ctx, cm, r)
 }

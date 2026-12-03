@@ -117,3 +117,10 @@ organizations:
 #   passwordsFile: /private/path/passwords.json
 #   users: {developer: c-developer, auditor: c-auditor, platform: c-platform}
 #   redirectURI: http://localhost:8250/oidc/callback   # default
+
+# Optional operator-managed ITSM bridge acceptance journey.
+# Verifies readiness, credential keys and persisted vendor delivery evidence.
+# itsm:
+#   organizations: [acme, globex]
+#   namespaces:                   # optional per-organization overrides
+#     acme: itsm-acme
