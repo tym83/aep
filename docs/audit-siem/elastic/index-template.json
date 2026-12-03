@@ -1,0 +1,65 @@
+{
+  "index_patterns": ["logs-aep.audit-*"],
+  "data_stream": {},
+  "priority": 250,
+  "_meta": {"description": "AEP audit events in ECS 8.11 form; event.original holds the sealed record."},
+  "template": {
+    "settings": {
+      "index.lifecycle.name": "aep-audit",
+      "index.default_pipeline": "aep-audit-ecs",
+      "index.mapping.total_fields.limit": 2000
+    },
+    "mappings": {
+      "dynamic": "false",
+      "properties": {
+        "@timestamp": {"type": "date"},
+        "message": {"type": "match_only_text"},
+        "ecs": {"properties": {"version": {"type": "keyword"}}},
+        "event": {
+          "properties": {
+            "id": {"type": "keyword"},
+            "kind": {"type": "keyword"},
+            "category": {"type": "keyword"},
+            "type": {"type": "keyword"},
+            "action": {"type": "keyword"},
+            "outcome": {"type": "keyword"},
+            "created": {"type": "date"},
+            "ingested": {"type": "date"},
+            "dataset": {"type": "keyword"},
+            "module": {"type": "keyword"},
+            "provider": {"type": "keyword"},
+            "sequence": {"type": "long"},
+            "hash": {"type": "keyword"},
+            "severity": {"type": "long"},
+            "original": {"type": "keyword", "index": false, "doc_values": false}
+          }
+        },
+        "organization": {"properties": {"name": {"type": "keyword"}}},
+        "user": {"properties": {"name": {"type": "keyword"}}},
+        "related": {"properties": {"user": {"type": "keyword"}}},
+        "trace": {"properties": {"id": {"type": "keyword"}}},
+        "observer": {
+          "properties": {
+            "vendor": {"type": "keyword"},
+            "product": {"type": "keyword"},
+            "type": {"type": "keyword"}
+          }
+        },
+        "aep": {
+          "properties": {
+            "version": {"type": "keyword"},
+            "stream": {"type": "keyword"},
+            "sequence": {"type": "long"},
+            "hash": {"type": "keyword"},
+            "prev_hash": {"type": "keyword"},
+            "resource": {"type": "keyword"},
+            "source": {"type": "keyword"},
+            "recorded_at": {"type": "date"},
+            "details": {"type": "flattened", "depth_limit": 10, "ignore_above": 4096}
+          }
+        },
+        "error": {"properties": {"message": {"type": "match_only_text"}}}
+      }
+    }
+  }
+}

@@ -83,10 +83,12 @@ bounded spool rewrites its state on each append/ack; it is intended for stage-1
 volumes, not high-throughput logging. Checkpoints for deleted objects are pruned
 after their deletion records are acknowledged. Monitor state size against capacity.
 
-Each export sends at most 100 events to each sink. Only after all sinks succeed
-is the batch acknowledged locally. Failures retry after one second, preserving
-order; a failed sink prevents acknowledgement, but every other sink is still
-attempted. Successful sinks can receive duplicates.
+Each sink has its own durable cursor and receives at most 100 events per
+batch, in order. A batch is acknowledged for the sink that accepted it; a
+failing sink retries with backoff without re-delivering to the others, and the
+spool keeps an event until every sink has acknowledged it. Delivery is
+at-least-once per sink: after a crash before the acknowledgement is persisted,
+that sink receives the batch again.
 The receiver returns 503 with Retry-After on capacity/storage failure. Watches
 stop consuming until persistence succeeds. Once admitted to the spool, events
 are at-least-once subject to PVC durability. Watches are observations, not a
@@ -116,9 +118,11 @@ objects or intermediate states. API-server audit must fill this gap.
 
 ## Installation and monitoring
 
-Build `Dockerfile.audit-forwarder`, publish through the images workflow, and
-supply its digest to `charts/aep-audit-forwarder`. The default all-zero digest is
-an explicit non-deployable placeholder, not a published artifact. Provide:
+Release builds publish the forwarder image through the images workflow, and the
+platform chart pins it: `image.tag` defaults to the release version
+(`global.aepVersion`, else the chart's appVersion), and the digest is taken from
+`global.aepDigests` for that version or from `image.digest`, which must be a
+`sha256:` digest. An empty digest deploys the tag alone. Provide:
 
 - `aep-audit-tls`: `tls.crt` and `tls.key`, with Service DNS in the certificate SAN.
 - `aep-audit-token`: `sources.json`, an array of credentials such as
@@ -145,7 +149,10 @@ Private CA bundles can be mounted by a deployment overlay and selected with
 loaded at startup; roll the pod on rotation.
 
 `GET /healthz` is process health, not successful export. `/metrics` exposes
-`aep_audit_pending_events` and `aep_audit_oldest_pending_seconds` over HTTPS.
+`aep_audit_pending_events` and `aep_audit_oldest_pending_seconds` over HTTPS,
+and per sink `aep_audit_sink_backlog_events{sink}` and
+`aep_audit_sink_oldest_pending_seconds{sink}`; organization delivery has its own
+metrics, see [Per-organization SIEM delivery](#per-organization-siem-delivery).
 Scrape internally; alert at 240 seconds and page at 300 seconds to enforce the
 ≤5-minute SIEM target. Also alert on PVC utilization, receiver 503s, export retry
 logs and source audit backend failures. On backlog: fix the failing sink, verify
@@ -246,11 +253,202 @@ Do not claim OpenChoreo coverage until a real allowed and denied API write both
 arrive; record any schema/middleware gap against that pinned version.
 
 Not implemented here: Keycloak/Argo CD ingestion, production-change/approval
-correlation alerts, CEF/OTLP/Kafka sinks, signatures, automatic source gap repair,
-per-organization routing, SIEM provisioning, and end-to-end scenario 7 tests.
+correlation alerts, OTLP/Kafka sinks, signatures, automatic source gap repair,
+and SIEM-side provisioning (index templates, saved searches and connectors are
+shipped as files in [audit-siem/](audit-siem/) for the SIEM owner to install).
 
 S3 signing uses `AWS_REGION` (default `us-east-1`); set it to the bucket region.
 The configured region avoids requiring bucket-location discovery permissions.
+
+## Per-organization SIEM delivery
+
+An organization sends its own audit stream to its own SIEM and archive
+destinations by declaring them in `Organization.spec.audit`. The shared
+forwarder demultiplexes the platform stream: every sealed event whose
+`organization` is the organization's name and whose source category the
+organization selected goes to a per-organization queue, and every destination
+of that queue is delivered independently.
+
+```yaml
+apiVersion: aep.aenix.io/v1alpha1
+kind: Organization
+metadata:
+  name: acme
+spec:
+  audit:
+    sources: [management, kubernetes, openchoreo]   # default: all four categories
+    destinations:
+      - name: splunk
+        type: splunk-hec
+        endpoint: https://splunk.acme.example:8088
+        credentialsSecretRef: {name: acme-audit-splunk}   # key token
+        caBundleSecretRef: {name: acme-audit-ca}          # key ca.crt, optional
+        splunk: {index: aep_audit, sourcetype: "aep:audit", ack: true}
+      - name: elastic
+        type: elastic
+        endpoint: https://es.acme.example:9200
+        credentialsSecretRef: {name: acme-audit-elastic}  # apiKey, or username and password
+        elastic: {dataStream: logs-aep.audit-acme, pipeline: aep-audit-ecs}
+      - name: sentinel
+        type: syslog
+        format: cef                                       # or json
+        endpoint: ama-collector.acme.example:6514
+        caBundleSecretRef: {name: acme-audit-ca}
+      - name: search
+        type: opensearch
+        endpoint: https://search.acme.example
+        opensearch: {index: aep-audit-acme}
+      - name: archive
+        type: s3
+        endpoint: https://s3.acme.example
+        credentialsSecretRef: {name: acme-audit-s3}       # accessKeyID, secretAccessKey, optional sessionToken
+        s3: {bucket: acme-audit, prefix: aep, region: eu-central-1}
+```
+
+### Destinations
+
+| Type | Transport | Delivered when | Payload |
+|---|---|---|---|
+| `splunk-hec` | HTTPS to `/services/collector/event`, `Authorization: Splunk <token>` | HTTP 2xx; with `ack: true`, only after the indexer acknowledges the batch on the destination's fixed channel | JSON envelope: `event` is the sealed event, `time` its event time, indexed fields `aep_id`, `aep_hash`, `aep_organization` |
+| `elastic` | HTTPS `_bulk` with `create` into a data stream (default `logs-aep.audit-<org>`), API key or basic auth, optional ingest pipeline | Every item created, or 409 (already present: the document ID is the event hash) | ECS 8.11 document, sealed event in `event.original` |
+| `opensearch` | HTTPS `_bulk` with `index` (default index `aep-audit-<org>`), optional basic auth | Every item indexed | Sealed event plus `detailsRaw` |
+| `syslog` | RFC 5424 over TLS with octet-counting framing (RFC 6587), optional client certificate (`tls.crt`, `tls.key` in the credentials Secret) | Written to the TLS connection | `format: json`: the sealed event as MSG; `format: cef`: a CEF record, see [audit-siem/cef.md](audit-siem/cef.md) |
+| `s3` | S3 PutObject with the destination's own static credentials | Object stored | Immutable NDJSON chunk of sealed events, as the platform S3 sink |
+
+Only `https://` endpoints are accepted, and `syslog` takes `host:port`; there is
+no plaintext or verification-bypass option. A Splunk HEC 400 or 413 response is
+split down to the single rejected event, which is stored as a dead letter in the
+platform S3 store and acknowledged; the batch around it is delivered. Permanent
+per-item bulk failures are handled the same way.
+
+Each referenced Secret lives in the forwarder namespace (`aep-system` by
+default, operator flag `--audit-namespace`) and must carry the label
+`aep.aenix.io/audit-organization=<org>`. The label is what binds a credential
+to one organization: the forwarder refuses an organization configuration that
+references a Secret labelled for another organization, so one organization
+cannot read another organization's credentials by naming them. The
+Organization spec and the configuration the operator writes contain Secret
+names only.
+
+### Sources and their identity
+
+The organization of an event comes from the authenticated sender, never from
+labels or fields of the payload:
+
+- `management`: the forwarder's own watch on management resources; the
+  organization is the resource's owning Organization.
+- `kubernetes`: API server audit webhooks. A registration Secret labelled
+  `aep.aenix.io/audit-source=kubernetes` with keys `token` and `source`
+  registers a sender. If the Secret also carries
+  `aep.aenix.io/audit-organization=<org>`, every event from that token belongs
+  to that organization whatever the payload says; otherwise the organization is
+  resolved from the namespace of the audited object (`<org>`, `tenant-<org>`,
+  `tenant-<org>-nonprod`, `tenant-<org>-prod`) using the Organizations the
+  forwarder watches, and events outside these namespaces stay in the platform
+  stream only. The operator writes such a Secret for every ControlPlane with
+  `spec.audit`.
+- `openchoreo`: OpenChoreo API audit records, either posted by a log shipper to
+  `/openchoreo` with a registered token, or collected by the forwarder from a
+  Secret labelled `aep.aenix.io/audit-source=openchoreo-logs` (keys
+  `kubeconfig` and `source`, optional `namespace`, `selector`, `container`).
+- `cozyai`: Cozystack AI gateway records posted to `/cozyai`.
+
+Registration Secrets and organization configurations are reloaded every 15 seconds; static credentials from
+`--credentials-file` keep working alongside them. Every source reports a
+heartbeat when it delivers or, for the internal sources, when it is alive, so a
+silent source is visible as stale rather than as an empty stream.
+
+### Independent cursors
+
+The forwarder keeps one durable cursor per sink of the platform spool and, in
+each organization queue, one durable cursor per destination. A batch is
+acknowledged for the destination that accepted it, not for all of them, so:
+
+- a failing destination does not cause re-delivery to healthy destinations;
+  each retries with its own exponential backoff of up to one minute;
+- events are trimmed from a queue only once every destination of that queue
+  has acknowledged them;
+- each organization queue is bounded (`--organization-queue-bytes`, chart
+  `organizations.queueBytes`, 16 MiB by default). When a destination stays down
+  long enough to fill it, the oldest events are dropped from that queue only,
+  counted as dropped for each destination that had not delivered them, and
+  reported by `DeliveryHealthy=False` with reason `BacklogOverflow`. Other
+  organizations and the platform spool are unaffected. The platform S3 archive
+  still holds every event.
+
+Delivery remains at-least-once per destination: after a crash between delivery
+and the durable acknowledgement, that destination receives the last batch
+again. Elastic and OpenSearch deduplicate on the event hash; Splunk and syslog
+receivers should deduplicate on `aep_id` / `externalId`.
+
+An organization S3 export is a filtered subset of the platform stream: each
+event's hash still verifies, but `prevHash` refers to the previous event of the
+whole stream, so chain continuity is verified against the platform archive, not
+the organization's export.
+
+### Status, conditions and metrics
+
+The forwarder writes `aep-audit-status-<org>` (key `status.json`) and
+`aep-audit-status` (all sources) in its namespace every 15 seconds. They carry
+source heartbeats, the last event time, queue size and, per destination, the
+last attempt, last acknowledgement (time, sequence and event ID), backlog,
+oldest pending event, delivered and dropped counts, consecutive failures and
+the last error. Errors are reported only as a class (`config`, `auth`, `tls`,
+`network`, `timeout`, `throttled`, `rejected`, `server`, `unacknowledged`,
+`unknown`) with the HTTP status, never with a receiver message or credential.
+
+The operator turns this into the Organization conditions `DestinationsReady`,
+`SourcesReady` and `DeliveryHealthy` (see [operator.md](operator.md#audit-delivery)),
+the read API serves it at `GET /v1/organizations/{org}/audit/status`
+([portal-api.md](portal-api.md)), and the portal shows it at `/aep/audit`.
+Missing or stale status is always unknown, never healthy.
+
+Forwarder metrics for organization delivery:
+
+| Metric | Labels |
+|---|---|
+| `aep_audit_organization_queue_events`, `aep_audit_organization_queue_bytes`, `aep_audit_organization_queue_capacity_bytes` | `organization` |
+| `aep_audit_organization_config_valid` | `organization` |
+| `aep_audit_destination_ready`, `aep_audit_destination_backlog_events`, `aep_audit_destination_oldest_pending_seconds` | `organization`, `destination`, `type` |
+| `aep_audit_destination_delivered_total`, `aep_audit_destination_dropped_total`, `aep_audit_destination_consecutive_failures`, `aep_audit_destination_last_ack_timestamp_seconds` | `organization`, `destination`, `type` |
+| `aep_audit_destination_failures_total` | `organization`, `destination`, `class` |
+| `aep_audit_source_last_seen_timestamp_seconds` | `source`, `category`, `organization` |
+
+Alert when `aep_audit_destination_oldest_pending_seconds` exceeds 240 and page
+at 300, as for the platform sinks.
+
+### Vendor packages
+
+[audit-siem/](audit-siem/) holds the receiving side for each SIEM: Splunk
+`props.conf`, `transforms.conf` and saved searches; an Elastic index template,
+ILM policy and the `aep-audit-ecs` ingest pipeline; the CEF field mapping; and a
+guide for Microsoft Sentinel through the Azure Monitor Agent.
+
+## Control plane API server audit
+
+`ControlPlane.spec.audit` makes the operator wire the aep-cp API server to the
+forwarder (condition `AuditReady`, see [operator.md](operator.md#controlplane-resource)):
+
+```yaml
+spec:
+  audit:
+    forwarderService: aep-system/aep-audit
+    tokenSecretRef: {name: aep-cp-audit-token}   # optional; generated otherwise
+    openChoreoAPI: true                          # also enable OpenChoreo API audit records
+```
+
+The operator registers source `controlplane-<name>` with a Secret in the
+forwarder namespace, writes `aep-audit-apiserver` (audit policy, webhook
+kubeconfig, forwarder CA from `aep-audit-tls`) into the tenant namespace, admits
+the API server's egress to the forwarder with a CiliumNetworkPolicy, and only
+then adds `--audit-policy-file`, `--audit-webhook-config-file`,
+`--audit-webhook-mode=batch` and the Secret volume to the Kubernetes
+application. A transient failure never removes flags that are already set;
+removing `spec.audit` removes them and the registration. The policy records
+metadata for write requests on AEP, Cozystack, OpenChoreo and RBAC resources.
+OpenChoreo records are collected once the platform provides the
+`openchoreo-logs` Secret described above; until then `AuditReady` reports
+`OpenChoreoSourceNotRegistered`.
 
 ## Delivery and evidence boundaries
 
