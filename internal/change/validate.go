@@ -47,7 +47,7 @@ type opRule struct {
 }
 
 var opRules = map[api.ChangeOperation]opRule{
-	api.OperationGuardrailChange:     {kinds: []string{"AI"}, environment: true, desired: true, validateExtra: requireAIPolicyApproval},
+	api.OperationGuardrailChange:     {kinds: []string{"AI"}, environment: true, desired: true, validateExtra: requireGuardrail},
 	api.OperationContentLogAccess:    {kinds: []string{"AI"}, environment: true, desired: true, validateExtra: requireAIPolicyApproval},
 	api.OperationModelRetire:         {kinds: []string{"AI"}, environment: true, desired: true, validateExtra: requireModelRetire},
 	api.OperationAPIKeyIssue:         {kinds: []string{"AI"}, environment: true, desired: true, validateExtra: requireAPIKeyIssue},

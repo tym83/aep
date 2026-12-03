@@ -319,3 +319,39 @@ func TestAIGitOpsExternalKey(t *testing.T) {
 		t.Fatalf("changed reviewed source: %v %v %v", planned, skipped, err)
 	}
 }
+
+func TestAIGitOpsGuardrails(t *testing.T) {
+	document := `apiVersion: ai.aenix.io/v1alpha1
+kind: AIGuardrails
+metadata:
+  name: bank
+  namespace: tenant-acme-prod
+  annotations: {ai.aenix.io/managed-by: gitops}
+spec:
+  model: chat
+  tier: prod
+  aiSystem: payments
+  pii: {IBAN: mask}
+  injection: block
+  timeoutMillis: 1000
+  streamMillis: 5000
+`
+	planned, skipped, err := Plan(testOrg(), []FileVersions{{Path: "production/ai/guardrails.yaml", Head: []byte(document), Merged: []byte(document)}})
+	if err != nil || len(planned) != 1 || len(skipped) != 0 {
+		t.Fatalf("%v %v %v", planned, skipped, err)
+	}
+	s := planned[0].Spec
+	s.Requester = "developer"
+	s.Justification = "reviewed filtering policy"
+	if s.Operation != api.OperationGuardrailChange {
+		t.Fatal(s.Operation)
+	}
+	if err := change.ValidateSpec(s, testNow); err != nil {
+		t.Fatal(err)
+	}
+	merged := strings.ReplaceAll(document, "injection: block", "injection: allow")
+	planned, skipped, err = Plan(testOrg(), []FileVersions{{Path: "production/ai/guardrails.yaml", Head: []byte(document), Merged: []byte(merged)}})
+	if err != nil || len(planned) != 0 || len(skipped) != 1 {
+		t.Fatalf("policy bypassed review: %v %v %v", planned, skipped, err)
+	}
+}

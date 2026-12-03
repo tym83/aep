@@ -1,6 +1,7 @@
 package change
 
 import (
+	"encoding/json"
 	api "github.com/tym83/aep/api/v1alpha1"
 	"testing"
 )
@@ -11,8 +12,16 @@ func TestAIPolicyApprovalEnvelope(t *testing.T) {
 			s := modelApprovalRequest().Spec
 			s.Operation = op
 			s.Desired = rawJSON(`{"policy":"reviewed"}`)
+			if op == api.OperationGuardrailChange {
+				s.Desired = guardrailRequest().Spec.Desired
+			}
 			for _, tier := range []string{"prod", "nonprod"} {
 				s.Target.Environment = tier
+				if op == api.OperationGuardrailChange {
+					d, _ := DesiredMap(s)
+					d["policy"].(map[string]any)["tier"] = tier
+					s.Desired.Raw, _ = json.Marshal(d)
+				}
 				if err := ValidateSpec(s, testNow); err != nil {
 					t.Fatal(err)
 				}
@@ -29,10 +38,10 @@ func TestAIPolicyApprovalEnvelope(t *testing.T) {
 				t.Fatal("accepted unknown tier")
 			}
 			s.Target.Environment = "prod"
-			if Implemented(op) {
+			if op == api.OperationContentLogAccess && Implemented(op) {
 				t.Fatal("missing runtime contract reported implemented")
 			}
-			if _, ok := HandlerFor(op, nil).(notImplementedHandler); !ok {
+			if _, ok := HandlerFor(op, nil).(notImplementedHandler); op == api.OperationContentLogAccess && !ok {
 				t.Fatal("unexpected executable handler")
 			}
 			security := approval("security", []string{GroupSecurity}, DecisionApprove, testNow)

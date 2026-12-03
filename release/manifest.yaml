@@ -184,7 +184,7 @@ artifacts:
   ref: oci://ghcr.io/tym83/aep/charts/aep-builds
   signature: required-at-publish
   version: 0.3.0
-- digest: sha256:be81d8bde68a0fa5dbc08ae93ce493b2910f387f2a33e109f222f930b5d94e6b
+- digest: sha256:2d06d6b875b4f8c94901c31d2a18cebebea11c89806551e04ef7d1a7f261e632
   kind: chart
   layout: release/artifacts
   ref: oci://ghcr.io/tym83/aep/charts/aep-change
@@ -385,5 +385,5 @@ artifacts:
   ref: registry.k8s.io/kubectl
   signature: sha256:77ca989196efec4180f9ece74600f78388bf5dc6b514f0f26a7ecee0562ab8e8
   version: v1.36.0
-inputs: 258c25ead64bcccaeb11ac33f39374853f85b5aced8c522a69a98d7f19186adf
+inputs: 625b391f802aabfb9c1008a4f68b7efd811ae7023d381f96cfe554af5dd8b371
 schema: 1

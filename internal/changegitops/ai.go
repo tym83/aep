@@ -56,7 +56,7 @@ func parseAI(file string, raw []byte) (Entry, error) {
 			return Entry{}, fmt.Errorf("approval must reference a tenant Model")
 		}
 		target = s.Model.Name
-	} else if a.Kind != "APIKey" && a.Kind != "InferenceEndpoint" && a.Kind != "Model" && a.Kind != "UsagePolicy" {
+	} else if a.Kind != "APIKey" && a.Kind != "InferenceEndpoint" && a.Kind != "Model" && a.Kind != "UsagePolicy" && a.Kind != "AIGuardrails" {
 		return Entry{}, fmt.Errorf("unsupported AI GitOps kind %s", a.Kind)
 	}
 	return Entry{File: file, Spec: Spec{Target: api.ChangeTarget{Kind: "AI", Name: target, Environment: "prod"}, AI: &a}}, nil
@@ -68,7 +68,8 @@ func planAI(org string, h Entry) (Planned, error) {
 		return Planned{}, fmt.Errorf("AI namespace must match the organization's production tier")
 	}
 	operations := map[string][]string{
-		"Model": {"model-retire"}, "ModelApproval": {"model-approve"}, "UsagePolicy": {"ai-budget-change"},
+		"AIGuardrails": {"guardrail-change"},
+		"Model":        {"model-retire"}, "ModelApproval": {"model-approve"}, "UsagePolicy": {"ai-budget-change"},
 		"APIKey": {"apikey-issue", "apikey-revoke", "credential-rotate"}, "InferenceEndpoint": {"model-promote", "model-rollback"},
 	}
 	if operation := a.Metadata.Annotations["aep.aenix.io/operation"]; operation != "" && !slices.Contains(operations[a.Kind], operation) {
@@ -77,6 +78,14 @@ func planAI(org string, h Entry) (Planned, error) {
 	desired := map[string]any{}
 	op := api.OperationModelApprove
 	switch a.Kind {
+	case "AIGuardrails":
+		var spec map[string]any
+		if err := json.Unmarshal(a.Spec, &spec); err != nil {
+			return Planned{}, err
+		}
+		op = api.OperationGuardrailChange
+		desired = map[string]any{"policy": spec}
+
 	case "UsagePolicy":
 		if a.Metadata.Name != "default" {
 			return Planned{}, fmt.Errorf("only the tier default UsagePolicy is supported")

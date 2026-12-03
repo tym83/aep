@@ -308,10 +308,10 @@ against SHA-256 of the exact enrollment `config.json`, a NUL byte, and the exact
 `cozyai-bootstrap-defaults` `defaults.json` (empty when absent). A Ready annotation
 from an older budget or defaults revision is insufficient.
 
-The remaining unimplemented lifecycle operations are `guardrail-change` and
-`content-log-access`: the available cozyai API has no corresponding policy/grant
-resource and runtime consumer. Creating an inert object would not enforce either
-control. The public organization API adapter is also absent from these branches.
+The remaining unimplemented lifecycle operation is `content-log-access`: its
+trusted authorization adapter is not yet available. The public organization API
+adapter and effective gateway organization settings also remain unavailable.
+Guardrail changes use the draft AIGuardrails contract described below.
 
 For Kubernetes-level GitOps protection, enable cozyai's
 `controller.gitopsWebhook` with TLS and configure its exact `trustedUsers` in the
@@ -345,9 +345,8 @@ The ChangeRequest API also declares `guardrail-change` and `content-log-access`
 with normal human approval only, in `prod` or `nonprod`. Guardrail changes require
 security; content access requires two distinct people, an organization auditor
 and security. Self-approval, service accounts and system decisions cannot satisfy
-these requirements. These two operations still return `NotImplemented`: the
-upstream policy and temporary access resource/consumer contracts are missing.
-Their payload schema and execution are not yet available; approval grants no access.
+these requirements. Content access still returns `NotImplemented`; approval grants no access.
+Guardrail changes have the executable handler described below.
 
 APIKey issuance and production GitOps imports support optional `spec.expiresAt`
 (`desired.expiresAt` for a direct ChangeRequest). Use a future RFC3339 timestamp
@@ -373,3 +372,17 @@ activates the key and observes changes from the external secret manager. Exactly
 one material source is required. Generated-key `credential-rotate` does not
 rotate external material: rotate it through its owning secret manager. Explicit
 `apikey-revoke` still revokes access without deleting the external Secret.
+
+
+`guardrail-change` now creates or updates an `ai.aenix.io/v1alpha1` AIGuardrails
+object in the selected tier. `desired.policy` is the full native spec: model,
+tier, aiSystem, pii action map, injection, timeoutMillis and streamMillis.
+All fields must be explicit; tier must match the change target. Production GitOps
+accepts an AIGuardrails manifest with the same spec. A security human must approve.
+The handler rejects foreign ownership, ambiguous model bindings and stale review
+snapshots; updates use UID/resourceVersion preconditions and field manager
+`aep-change`. Applied means the policy is persisted for request-time resolution,
+not a live inference test. Restoring a previous policy requires another approved
+change. The integration currently targets the uncommitted `feat/guardrails`
+contract (AIGuardrails type and KubernetesPolicies consumer); install/pin the
+matching upstream implementation before using it. No cozyai files were changed.
