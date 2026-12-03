@@ -311,6 +311,7 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 		Source:   "portal",
 		Evidence: req.Evidence,
 	})
+	change.NormalizeContentApprovals(cr)
 	if e := s.Client.Status().Update(r.Context(), cr); e != nil {
 		if apierrors.IsConflict(e) {
 			writeError(w, http.StatusPreconditionFailed, "the change was modified; re-read it and decide again")

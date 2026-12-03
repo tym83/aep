@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -354,5 +355,74 @@ func TestAuditorCanOnlyRequestContentAccess(t *testing.T) {
 	res = call(t, srv, "POST", "/v1/changes", "auditor", strings.ReplaceAll(body, "acme", "other"), map[string]string{"Idempotency-Key": "foreign"})
 	if res.Code != http.StatusForbidden {
 		t.Fatalf("auditor crossed organization: %d", res.Code)
+	}
+}
+
+// The optional fixture is consumed by the read-only upstream overlay contract
+// test. Its decisions are produced by the actual HTTP API, not hand-built JSON.
+func TestContentAccessWireContract(t *testing.T) {
+	_, cl := testServer(t)
+	both := []string{"/aep-acme-auditor", "/teams/aep-security"}
+	ids := map[string]*authn.Identity{
+		"requester": {Subject: "r", Username: "reader", Groups: []string{"aep-acme-auditor"}},
+		"first":     {Subject: "one", Username: "first-human", Groups: both},
+		"second":    {Subject: "two", Username: "second-human", Groups: both},
+	}
+	srv := New(cl, fakeVerifier{ids}, "tenant-{org}")
+	now := time.Now().UTC().Truncate(time.Second)
+	body := fmt.Sprintf(`{"organization":"acme","operation":"content-log-access","model":"normal","target":{"kind":"AI","name":"payments","environment":"prod"},"desired":{"namespace":"tenant-acme-prod","systemUID":"system-uid"},"window":{"start":%q,"end":%q},"justification":"contract test"}`, now.Add(-time.Minute).Format(time.RFC3339), now.Add(time.Hour).Format(time.RFC3339))
+	res := call(t, srv, "POST", "/v1/changes", "requester", body, map[string]string{"Idempotency-Key": "content-contract"})
+	if res.Code != http.StatusCreated {
+		t.Fatalf("%d %s", res.Code, res.Body.String())
+	}
+	list := &api.ChangeRequestList{}
+	if err := cl.List(context.Background(), list); err != nil || len(list.Items) != 1 {
+		t.Fatalf("%v %v", list.Items, err)
+	}
+	cr := list.Items[0].DeepCopy()
+	cr.Status.Phase = api.PhasePending
+	if err := cl.Status().Update(context.Background(), cr); err != nil {
+		t.Fatal(err)
+	}
+	for _, token := range []string{"first", "second"} {
+		if err := cl.Get(context.Background(), client.ObjectKeyFromObject(cr), cr); err != nil {
+			t.Fatal(err)
+		}
+		res = decide(t, srv, token, cr.Name, cr.ResourceVersion, change.DecisionApprove)
+		if res.Code != http.StatusOK {
+			t.Fatalf("%d %s", res.Code, res.Body.String())
+		}
+	}
+	if err := cl.Get(context.Background(), client.ObjectKeyFromObject(cr), cr); err != nil {
+		t.Fatal(err)
+	}
+	phase, _, _ := change.EvaluateApprovals(cr.Spec, cr.Status.Approvals)
+	if phase != api.PhaseApproved {
+		t.Fatal(phase)
+	}
+	cr.Status.Phase = api.PhaseApplied
+	roles := map[string]bool{}
+	for _, a := range cr.Status.Approvals {
+		roles[a.Role] = true
+		for _, g := range a.Groups {
+			if strings.Contains(g, "/") {
+				t.Fatal("noncanonical wire group")
+			}
+		}
+	}
+	if !roles[change.RoleAuditor] || !roles[change.RoleSecurity] {
+		t.Fatal(roles)
+	}
+	if file := os.Getenv("AEP_CONTENT_CONTRACT_FIXTURE"); file != "" {
+		// The Kubernetes HTTP serializer supplies GVK; the fake client does not.
+		cr.APIVersion = "aep.aenix.io/v1alpha1"
+		cr.Kind = "ChangeRequest"
+		raw, err := json.Marshal(cr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(file, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

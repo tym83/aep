@@ -2,7 +2,9 @@ package change
 
 import (
 	"encoding/json"
+	"fmt"
 	api "github.com/tym83/aep/api/v1alpha1"
+	"strings"
 	"testing"
 )
 
@@ -92,5 +94,46 @@ func TestAIPolicyApprovalEnvelope(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestNormalizeContentApprovals(t *testing.T) {
+	both := []string{"/aep-acme-auditor", "/teams/aep-security"}
+	for _, groups := range [][][]string{
+		{both, both}, {both, {"/aep-acme-auditor"}}, {{"/aep-security"}, both},
+		{{"/aep-acme-auditor"}, {"/aep-security"}, both},
+	} {
+		cr := contentAccessRequest(testNow)
+		cr.Status.Approvals = nil
+		for i, g := range groups {
+			cr.Status.Approvals = append(cr.Status.Approvals, approval(fmt.Sprint("human-", i), g, DecisionApprove, testNow))
+		}
+		NormalizeContentApprovals(cr)
+		roles := map[string]string{}
+		for _, a := range cr.Status.Approvals {
+			if a.Role != "" {
+				roles[a.Role] = a.User
+			}
+			for _, g := range a.Groups {
+				if strings.Contains(g, "/") {
+					t.Fatal("noncanonical group", g)
+				}
+			}
+		}
+		if roles[RoleAuditor] == "" || roles[RoleSecurity] == "" || roles[RoleAuditor] == roles[RoleSecurity] {
+			t.Fatal(roles)
+		}
+		first, _ := json.Marshal(cr.Status.Approvals)
+		NormalizeContentApprovals(cr)
+		second, _ := json.Marshal(cr.Status.Approvals)
+		if string(first) != string(second) {
+			t.Fatal("normalization is not stable")
+		}
+	}
+	cr := contentAccessRequest(testNow)
+	cr.Status.Approvals = []api.ChangeApproval{approval("same", both, DecisionApprove, testNow), approval("same", both, DecisionApprove, testNow)}
+	NormalizeContentApprovals(cr)
+	if phase, _, _ := EvaluateApprovals(cr.Spec, cr.Status.Approvals); phase != api.PhasePending {
+		t.Fatal("one human granted access")
 	}
 }

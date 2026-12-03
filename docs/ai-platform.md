@@ -309,7 +309,7 @@ against SHA-256 of the exact enrollment `config.json`, a NUL byte, and the exact
 from an older budget or defaults revision is insufficient.
 
 The public organization API adapter and effective gateway organization settings
-remain unavailable. Guardrail and content-access handlers use the draft
+remain unavailable. Guardrail and content-access handlers use the pinned
 feat/guardrails contracts described below.
 
 For Kubernetes-level GitOps protection, enable cozyai's
@@ -382,9 +382,9 @@ The handler rejects foreign ownership, ambiguous model bindings and stale review
 snapshots; updates use UID/resourceVersion preconditions and field manager
 `aep-change`. Applied means the policy is persisted for request-time resolution,
 not a live inference test. Restoring a previous policy requires another approved
-change. The integration currently targets the uncommitted `feat/guardrails`
-contract (AIGuardrails type and KubernetesPolicies consumer); install/pin the
-matching upstream implementation before using it. No cozyai files were changed.
+change. The contract is pinned in CI to cozyai commit
+`360880b81ed7baae9501e12f043d232fab19c95e` (PR #17). Install the matching
+AIGuardrails service and authorizer before using it. No cozyai files were changed.
 
 
 `content-log-access` binds a human requester to `target.name` (an existing
@@ -393,7 +393,7 @@ and `window.start/end` (at most 24 hours). The system must use encrypted-full
 logging. Before approval AEP captures its UID/spec; execution rechecks that state
 and distinct auditor/security approvals. Auditors may request this operation
 through the API but cannot request unrelated changes with only that role.
-The draft cozyai ChangeRequests authorizer consumes the approved/applied AEP
+The pinned cozyai ChangeRequests authorizer consumes the approved/applied AEP
 ChangeRequest directly; no invented ai.aenix.io grant object is created. This is
 an upstream contract deviation from the original generic object-apply plan.
 Deletion or window expiry invalidates access; previously read content cannot be
@@ -404,3 +404,13 @@ GitOps can request this operation with an AISystem manifest annotated
 `aep.aenix.io/access-start` and `aep.aenix.io/access-end` (RFC3339). Its complete
 spec is a read precondition, not an update to the system. GitOps requester role
 requirements still apply. No content is returned by AEP or stored in its audit.
+
+
+Content approvals normalize Keycloak group paths and select one auditor and one
+security decision from distinct eligible humans. This also works when either
+or both approvers hold both roles. Other decision evidence is preserved.
+CI checks the actual cozyai authorizer against a fixture emitted by AEP's HTTP
+API, using a Go overlay without changing cozyai files. To run it locally:
+`sh tests/contracts/cozyai-content.sh /path/to/cozyai`.
+The check covers authorization metadata, not live content decryption. Deployment
+must align the TokenReview username claim with AEP's authenticated username.

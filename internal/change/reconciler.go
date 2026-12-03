@@ -122,6 +122,7 @@ func (r *Reconciler) pending(ctx context.Context, cr *api.ChangeRequest, now tim
 			r.setCondition(cr, "Approved", metav1.ConditionFalse, "StandardNotEligible", why)
 		}
 	}
+	NormalizeContentApprovals(cr)
 	phase, reason, msg := r.evaluateAIOrOrdinaryApprovals(ctx, cr)
 	switch phase {
 	case api.PhaseApproved:

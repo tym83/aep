@@ -53,3 +53,43 @@ func evaluateAIPolicyApprovals(s api.ChangeRequestSpec, approvals []api.ChangeAp
 	}
 	return api.PhasePending, "PendingApproval", "waiting for required human AI policy approvals"
 }
+
+// NormalizeContentApprovals records the effective pair consumed by cozyai's
+// ChangeRequests authorizer. Keep group membership evidence while assigning
+// distinct roles even when either human belongs to both eligible groups.
+func NormalizeContentApprovals(cr *api.ChangeRequest) {
+	if cr.Spec.Operation != api.OperationContentLogAccess {
+		return
+	}
+	for i := range cr.Status.Approvals {
+		a := &cr.Status.Approvals[i]
+		groups := make([]string, 0, len(a.Groups))
+		for _, group := range a.Groups {
+			groups = append(groups, NormalizeGroup(group))
+		}
+		a.Groups = groups
+	}
+	eligible := func(a api.ChangeApproval, group string) bool {
+		return a.Decision == DecisionApprove && a.User != cr.Spec.Requester && !IsServiceAccount(a.User) && a.Source != "system" && (a.Source != ApprovalSourceVCS || IsVCSSourced(cr.Spec)) && HasGroup(a.Groups, group)
+	}
+	for i, auditor := range cr.Status.Approvals {
+		if !eligible(auditor, "aep-"+cr.Spec.Organization+"-auditor") {
+			continue
+		}
+		for j, security := range cr.Status.Approvals {
+			if auditor.User == security.User || !eligible(security, GroupSecurity) {
+				continue
+			}
+			// Only the selected pair carries an effective role. Additional approvals
+			// retain their identity, groups, decision, time and evidence unchanged.
+			for k := range cr.Status.Approvals {
+				if cr.Status.Approvals[k].Decision == DecisionApprove {
+					cr.Status.Approvals[k].Role = ""
+				}
+			}
+			cr.Status.Approvals[i].Role = RoleAuditor
+			cr.Status.Approvals[j].Role = RoleSecurity
+			return
+		}
+	}
+}

@@ -511,6 +511,7 @@ func (s *Source) recordApprovals(ctx context.Context, key client.ObjectKey, appr
 		if added == 0 {
 			return present, nil
 		}
+		change.NormalizeContentApprovals(cr)
 		e := s.Client.Status().Update(ctx, cr)
 		if apierrors.IsConflict(e) {
 			continue
