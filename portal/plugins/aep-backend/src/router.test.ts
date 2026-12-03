@@ -63,6 +63,29 @@ describe('AEP proxy', () => {
       }),
     );
   });
+  it('routes alerts to the read API with only the status filter', async () => {
+    await request(app)
+      .get('/v1/organizations/acme/alerts?status=firing&url=http://evil')
+      .set('x-openchoreo-token', 'user-token');
+    expect(upstream).toHaveBeenLastCalledWith(
+      'http://read/v1/organizations/acme/alerts?status=firing',
+      expect.anything(),
+    );
+    await request(app)
+      .get('/v1/organizations/acme/alerts?status=open')
+      .set('x-openchoreo-token', 'user-token');
+    expect(upstream).toHaveBeenLastCalledWith(
+      'http://read/v1/organizations/acme/alerts',
+      expect.anything(),
+    );
+    expect(
+      (
+        await request(app)
+          .post('/v1/organizations/acme/alerts')
+          .set('x-openchoreo-token', 'user-token')
+      ).status,
+    ).toBe(404);
+  });
   it('preserves idempotency, optimistic locking and upstream authorization errors', async () => {
     expect(
       (

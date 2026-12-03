@@ -23,6 +23,54 @@ export type ComplianceTier = {
     failuresTruncated: boolean;
   } | null;
 };
+export type AlertDelivery = {
+  state: string;
+  action?: string;
+  attempts?: number;
+  lastError?: string;
+  vendorRef?: string;
+  sentAt?: string;
+  nextAttempt?: string;
+};
+export type Alert = {
+  dedupKey: string;
+  route: string;
+  status: 'firing' | 'resolved';
+  severity: string;
+  summary: string;
+  labels: Record<string, string>;
+  firing: number;
+  firingSince?: string;
+  resolvedAt?: string;
+  updatedAt: string;
+  deliveries: Record<string, AlertDelivery>;
+};
+export type AlertDestination = {
+  name: string;
+  type: string;
+  state: 'healthy' | 'degraded' | 'unknown';
+  pending: number;
+  retrying: number;
+  suppressed: number;
+  deadLetters: number;
+  lastSuccessAt?: string;
+  lastError?: string;
+};
+export type Alerts = {
+  organization: string;
+  configured: boolean;
+  stale: boolean;
+  updatedAt?: string;
+  conditions: {
+    type: string;
+    status: string;
+    reason?: string;
+    message?: string;
+  }[];
+  destinations: AlertDestination[];
+  items: Alert[];
+  truncated: boolean;
+};
 export type Cost = {
   day: string;
   group: string;
@@ -139,6 +187,12 @@ export class AepApi {
   compliance(org: string) {
     return this.request<{ organization: string; items: ComplianceTier[] }>(
       `/v1/organizations/${encodeURIComponent(org)}/compliance`,
+    );
+  }
+  alerts(org: string, status?: 'firing' | 'resolved') {
+    const query = status ? `?status=${status}` : '';
+    return this.request<Alerts>(
+      `/v1/organizations/${encodeURIComponent(org)}/alerts${query}`,
     );
   }
   costs(org: string, from: string, to: string, groupBy: string) {

@@ -11,6 +11,9 @@ oidc:
   groupsClaim: groups
 # Namespace where the operator collector stores compliance snapshots.
 complianceNamespace: aep-system
+# Namespace of an organization's alert notifier; the operator lets this
+# release's ServiceAccount read its read model (alerting.readApiServiceAccount).
+alertingNamespaceTemplate: aep-{org}
 orgNamespaceTemplate: tenant-{org}
 # Example: https://console.example.org/{{.Namespace}}/{{.Kind}}/{{.Name}}
 consoleUrlTemplate: ""
