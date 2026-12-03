@@ -44,6 +44,8 @@ const externalSecretsImage = "ghcr.io/external-secrets/external-secrets"
 // ControlPlaneSettings are the installation-specific inputs of the control
 // plane chart. Empty optional fields take the defaults of the ControlPlane API.
 type ControlPlaneSettings struct {
+	// OpenChoreoAudit enables OpenChoreo's structured API audit records.
+	OpenChoreoAudit bool
 	// Domain carries the console.<domain> and api.<domain> hosts.
 	Domain string
 	// Issuer is the OIDC issuer, a Keycloak realm URL.
@@ -147,7 +149,7 @@ func portalEnv(s ControlPlaneSettings, console string) []any {
 // ControlPlaneValues is the control plane chart configuration. It is pure, so
 // release inventory renders exactly what reconciliation would install.
 func ControlPlaneValues(s ControlPlaneSettings) M {
-	console, api := "console."+s.Domain, "api."+s.Domain
+	console, apiHost := "console."+s.Domain, "api."+s.Domain
 	endpoints := s.Issuer + "/protocol/openid-connect"
 	portalClient := orDefault(s.PortalClientID, "openchoreo-backstage-client")
 	dnsNames := []any{"cluster-gateway.openchoreo-control-plane.svc", "cluster-gateway.openchoreo-control-plane.svc.cluster.local"}
@@ -165,6 +167,14 @@ func ControlPlaneValues(s ControlPlaneSettings) M {
 		backstage["extraVolumes"] = []any{M{"name": OIDCCAConfigMap, "configMap": M{"name": OIDCCAConfigMap}}}
 		backstage["extraVolumeMounts"] = []any{M{"name": OIDCCAConfigMap, "mountPath": oidcCAPath, "readOnly": true}}
 	}
+	api := M{"server": M{"publicUrl": "https://" + apiHost},
+		"security": M{
+			"authentication": M{"jwt": M{"jwks": M{"skip_tls_verify": false}}},
+			"subjects":       M{"user": M{"mechanisms": M{"jwt": M{"readable_id_claim": orDefault(s.UsernameClaim, "preferred_username")}}}},
+			"authorization":  M{"bootstrap": M{"mappings": systemBootstrapMappings(portalClient)}}}}
+	if s.OpenChoreoAudit {
+		api["audit"] = openChoreoAuditValues()
+	}
 	return M{
 		// TLS ends at the management ingress in front of the gateway.
 		"gateway": M{"tls": M{"enabled": false}},
@@ -175,11 +185,7 @@ func ControlPlaneValues(s ControlPlaneSettings) M {
 			"tokenUrl":                     orDefault(s.TokenURL, endpoints+"/token"),
 			"jwksUrlTlsInsecureSkipVerify": false, "uidResolverTlsInsecureSkipVerify": false,
 			"externalClients": []any{M{"name": "cli", "client_id": orDefault(s.CLIClientID, "openchoreo-cli"), "scopes": []any{"openid", "profile", "email"}}}}},
-		"openchoreoApi": M{"http": M{"hostnames": []any{api}}, "config": M{"server": M{"publicUrl": "https://" + api},
-			"security": M{
-				"authentication": M{"jwt": M{"jwks": M{"skip_tls_verify": false}}},
-				"subjects":       M{"user": M{"mechanisms": M{"jwt": M{"readable_id_claim": orDefault(s.UsernameClaim, "preferred_username")}}}},
-				"authorization":  M{"bootstrap": M{"mappings": systemBootstrapMappings(portalClient)}}}}},
+		"openchoreoApi":  M{"http": M{"hostnames": []any{apiHost}}, "config": api},
 		"backstage":      backstage,
 		"clusterGateway": M{"service": M{"type": "LoadBalancer"}, "tls": M{"dnsNames": dnsNames}},
 	}

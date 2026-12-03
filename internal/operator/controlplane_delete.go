@@ -110,6 +110,10 @@ func (s *controlPlaneSession) delete(ctx context.Context) error {
 	} else if !apierrors.IsNotFound(e) {
 		return e
 	}
+	// The audit source registration lives in the forwarder namespace.
+	if e := s.cleanupAudit(ctx); e != nil {
+		return e
+	}
 	if e := s.deleteOwned(ctx, mgmt, "v1", "secrets", s.ns); e != nil {
 		return e
 	}

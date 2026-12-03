@@ -29,6 +29,7 @@ func (in *Organization) DeepCopyInto(out *Organization) {
 	if in.Spec.ITSM != nil {
 		out.Spec.ITSM = in.Spec.ITSM.DeepCopy()
 	}
+	out.Spec.Audit = in.Spec.Audit.DeepCopy()
 	if in.Spec.Policy.RegistryPullSecretRef != nil {
 		ref := *in.Spec.Policy.RegistryPullSecretRef
 		out.Spec.Policy.RegistryPullSecretRef = &ref

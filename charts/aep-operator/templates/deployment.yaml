@@ -95,6 +95,10 @@ spec:
             - {{ printf "--sre-agent-jwt-audience=%s" ($sreJWT.audience | default "") | quote }}
             - {{ printf "--sre-agent-jwt-jwks-url=%s" ($sreJWT.jwksUrl | default "") | quote }}
             - {{ printf "--mcp-agent-labels=%s" (((.Values.componentAccess | default dict).mcp | default dict).agentLabels | default (dict "app.kubernetes.io/name" "aep-sre-agent") | toJson) | quote }}
+            {{- /* Values reused from releases older than audit have no such map. */}}
+            {{- $audit := .Values.audit | default dict }}
+            - {{ printf "--audit-namespace=%s" ($audit.namespace | default "aep-system") | quote }}
+            - {{ printf "--audit-ca-secret=%s" ($audit.caSecret | default "aep-audit-tls") | quote }}
             {{- $itsm := .Values.itsm | default dict }}
             {{- $itsmChart := $itsm.chart | default dict }}
             {{- $itsmSource := $itsmChart.sourceRef | default (dict "kind" "HelmRepository" "name" "aep" "namespace" "aep-gitops") }}

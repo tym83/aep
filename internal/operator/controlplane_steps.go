@@ -59,11 +59,30 @@ func (s *controlPlaneSession) cluster(ctx context.Context) error {
 	c := s.cp.Spec.Cluster
 	n := c.NodeGroup
 	addons := M{"certManager": M{"enabled": true}, "gatewayAPI": M{"enabled": true}}
+	spec := M{"version": c.Version, "storageClass": c.StorageClass, "addons": addons}
+	// The API server audit flags are added only once their Secret exists,
+	// and removed when audit is turned off; other control plane values
+	// stay as Cozystack defaulted them.
+	s.audit = s.prepareAudit(ctx)
+	live, err := s.liveControlPlane(ctx)
+	if err != nil {
+		return err
+	}
+	switch {
+	case s.cp.Spec.Audit == nil && hasAuditFlags(live):
+		spec["controlPlane"] = withAuditAPIServer(live, false)
+	case s.audit.wired:
+		spec["controlPlane"] = withAuditAPIServer(live, true)
+	case s.audit.err != nil && auditReason(s.audit.err) == "":
+		// A transient API failure must not restart the API server
+		// without its flags; retry.
+		return s.audit.err
+	}
 	for _, item := range []struct {
 		resource string
 		u        *unstructured.Unstructured
 	}{
-		{"kuberneteses", obj(appsAPI, "Kubernetes", s.ns, c.Name, M{"version": c.Version, "storageClass": c.StorageClass, "addons": addons})},
+		{"kuberneteses", obj(appsAPI, "Kubernetes", s.ns, c.Name, spec)},
 		{"kubernetesnodeses", obj(appsAPI, "KubernetesNodes", s.ns, c.Name+"-md0", M{"cluster": c.Name, "version": c.Version, "storageClass": c.StorageClass, "diskSize": n.DiskSize, "instanceType": n.InstanceType, "minReplicas": int64(n.MinReplicas), "maxReplicas": int64(n.MaxReplicas), "roles": []any{}})},
 	} {
 		if e := s.r.Management.applyAs(ctx, s.owner, item.resource, item.u); e != nil {

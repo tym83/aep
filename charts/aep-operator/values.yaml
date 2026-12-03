@@ -108,6 +108,14 @@ fleet:
     serviceAccounts: []
     # - {namespace: aep-gitops, name: aep-fleet-gitops}
 
+# Audit delivery (docs/audit.md). Organizations with spec.audit get a
+# configuration ConfigMap aep-audit-org-<org> in namespace, the namespace of
+# the shared aep-audit-forwarder, where their destination Secrets live too.
+# ControlPlanes with spec.audit trust caSecret's ca.crt for the forwarder.
+audit:
+  namespace: aep-system
+  caSecret: aep-audit-tls
+
 # Per-organization ITSM bridges (docs/operator.md#itsm-bridge). For every
 # Organization with spec.itsm the operator creates the namespace, a Flux
 # HelmRelease "itsm" of chart aep-itsm-bridge and, with keycloak.manageClients,

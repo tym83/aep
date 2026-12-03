@@ -159,7 +159,8 @@ func (s *controlPlaneSession) settings() (ControlPlaneSettings, error) {
 	o := spec.OIDC
 	return ControlPlaneSettings{Domain: spec.Domain, Issuer: o.Issuer, JWKSURL: o.JWKSURL, AuthorizationURL: o.AuthorizationURL, TokenURL: o.TokenURL, WellKnownURL: o.WellKnownURL,
 		UsernameClaim: o.UsernameClaim, CLIClientID: o.CLIClientID, PortalClientID: o.PortalClient.ClientID, GatewayHost: s.gatewayHost,
-		PortalRepository: repo, PortalTag: tag, ReadAPIURL: spec.Portal.ReadAPIURL, ChangeAPIURL: spec.Portal.ChangeAPIURL, OIDCCA: o.CABundleSecretRef != nil}, nil
+		PortalRepository: repo, PortalTag: tag, ReadAPIURL: spec.Portal.ReadAPIURL, ChangeAPIURL: spec.Portal.ChangeAPIURL, OIDCCA: o.CABundleSecretRef != nil,
+		OpenChoreoAudit: spec.Audit != nil && spec.Audit.OpenChoreoAPI}, nil
 }
 
 // applyOpenChoreo applies the control plane chart release.

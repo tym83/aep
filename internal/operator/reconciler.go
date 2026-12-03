@@ -83,6 +83,13 @@ type Options struct {
 	// ITSMAEPAudience, when set, is added to the access tokens of the
 	// aep-itsm-<org> clients: the change service's oidc.audience.
 	ITSMAEPAudience string
+	// AuditNamespace is the namespace of the shared audit forwarder, where
+	// organization audit configurations, destination Secrets and status
+	// live; default aep-system.
+	AuditNamespace string
+	// AuditCASecret is the forwarder's serving certificate Secret in
+	// AuditNamespace whose ca.crt API servers trust; default aep-audit-tls.
+	AuditCASecret string
 }
 type Reconciler struct {
 	client.Client
@@ -118,9 +125,11 @@ type session struct {
 	// reason after a successful step.
 	itsmMessage, itsmOKReason         string
 	sreAgentMessage, sreAgentOKReason string
+	// auditMessages are the success messages of the audit conditions.
+	auditMessages map[string]string
 }
 
-var conditionTypes = []string{"TenantsReady", ComponentAccessCondition, "ClustersReady", "NetworkPathsReady", "DataPlanesConnected", "PoliciesReady", "OpenChoreoNamespaceReady", "BridgesReady", AICondition, "AccessReady", KeycloakClientsCondition, "SecretStoreReady", "VCSReady", GitOpsCondition, ProjectBindingsCondition, "ArgoCDReady", ITSMCondition, SREAgentCondition}
+var conditionTypes = []string{"TenantsReady", ComponentAccessCondition, "ClustersReady", "NetworkPathsReady", "DataPlanesConnected", "PoliciesReady", "OpenChoreoNamespaceReady", "BridgesReady", AICondition, "AccessReady", KeycloakClientsCondition, "SecretStoreReady", "VCSReady", GitOpsCondition, ProjectBindingsCondition, "ArgoCDReady", ITSMCondition, SREAgentCondition, AuditDestinationsCondition, AuditSourcesCondition, AuditDeliveryCondition}
 
 func retryLimiter() workqueue.TypedRateLimiter[ctrl.Request] {
 	return workqueue.NewTypedItemExponentialFailureRateLimiter[ctrl.Request](5*time.Millisecond, 2*time.Minute)
@@ -225,6 +234,11 @@ func (s *session) steps() []reconcileStep {
 		// with the client written by the Keycloak step.
 		{name: SREAgentCondition, run: s.sreAgent, message: s.sreAgentStepMessage, okReason: s.sreAgentStepReason, reason: sreAgentReason},
 		{name: ITSMCondition, run: s.itsm, message: s.itsmStepMessage, okReason: s.itsmStepReason, reason: itsmReason},
+		// Audit delivery reads the forwarder status the configuration step
+		// waits for; sources and delivery are reported from it.
+		{name: AuditDestinationsCondition, run: s.auditDestinations, message: s.auditStepMessage(AuditDestinationsCondition), okReason: s.auditStepReason, reason: auditReason},
+		{name: AuditSourcesCondition, run: s.auditSources, message: s.auditStepMessage(AuditSourcesCondition), okReason: s.auditStepReason, reason: auditReason},
+		{name: AuditDeliveryCondition, run: s.auditDelivery, message: s.auditStepMessage(AuditDeliveryCondition), okReason: s.auditStepReason, reason: auditReason},
 	}
 }
 
@@ -302,6 +316,10 @@ func organizationStepPolicy(o *api.Organization, steps []reconcileStep) []reconc
 		case GitOpsCondition:
 			// Repository content is the developers'; a failing revision
 			// does not hold the Organization.
+			out[i].nonBlocking = true
+		case AuditDestinationsCondition, AuditSourcesCondition, AuditDeliveryCondition:
+			// Audit delivery depends on external SIEMs and sources; it is
+			// reported, not a reason to hold the Organization.
 			out[i].nonBlocking = true
 		case ITSMCondition, SREAgentCondition:
 			// Like the organization repository, the bridge is one
