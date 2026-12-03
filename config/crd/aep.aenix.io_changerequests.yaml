@@ -84,6 +84,15 @@ spec:
                 - rollback
                 - resource-update
                 - resource-restore
+                - guardrail-change
+                - content-log-access
+                - model-retire
+                - apikey-issue
+                - ai-budget-change
+                - model-promote
+                - model-rollback
+                - model-approve
+                - apikey-revoke
                 - credential-rotate
                 - policy-exception
                 - breakglass
@@ -164,6 +173,7 @@ spec:
                     - Organization
                     - Cluster
                     - Machine
+                    - AI
                     type: string
                   name:
                     maxLength: 63

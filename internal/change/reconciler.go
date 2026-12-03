@@ -22,10 +22,11 @@ type APIFactory interface {
 
 // Reconciler drives the ChangeRequest state machine.
 type Reconciler struct {
-	Client  client.Client
-	API     APIFactory
-	Granter Granter
-	Policy  policy.Config
+	Client     client.Client
+	AIWorkload func(context.Context, string) (client.Client, error)
+	API        APIFactory
+	Granter    Granter
+	Policy     policy.Config
 	// ApprovalTTL bounds approvals of changes without a window (default 72h).
 	ApprovalTTL time.Duration
 	MaxAttempts int
@@ -121,7 +122,8 @@ func (r *Reconciler) pending(ctx context.Context, cr *api.ChangeRequest, now tim
 			r.setCondition(cr, "Approved", metav1.ConditionFalse, "StandardNotEligible", why)
 		}
 	}
-	phase, reason, msg := EvaluateApprovals(cr.Spec, cr.Status.Approvals)
+	NormalizeContentApprovals(cr)
+	phase, reason, msg := r.evaluateAIOrOrdinaryApprovals(ctx, cr)
 	switch phase {
 	case api.PhaseApproved:
 		conditionReason := "HumanApproval"
@@ -137,6 +139,9 @@ func (r *Reconciler) pending(ctx context.Context, cr *api.ChangeRequest, now tim
 	if e := r.save(ctx, cr); e != nil {
 		return ctrl.Result{}, e
 	}
+	if cr.Spec.Operation == api.OperationModelPromote {
+		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
+	}
 	return ctrl.Result{RequeueAfter: time.Until(Deadline(cr, r.ttl()))}, nil
 }
 
@@ -147,7 +152,7 @@ func (r *Reconciler) approved(ctx context.Context, cr *api.ChangeRequest, now ti
 	if Expired(cr, now, r.ttl()) {
 		return r.expire(ctx, cr)
 	}
-	if !Implemented(cr.Spec.Operation) {
+	if !Implemented(cr.Spec.Operation) || (cr.Spec.Operation == api.OperationCredentialRotate && cr.Spec.Target.Kind != "AI") {
 		r.setCondition(cr, "Applied", metav1.ConditionFalse, "NotImplemented",
 			"the change is validated, approved and stored; execution of "+string(cr.Spec.Operation)+" is not implemented yet")
 		if e := r.save(ctx, cr); e != nil {
@@ -166,6 +171,14 @@ func (r *Reconciler) approved(ctx context.Context, cr *api.ChangeRequest, now ti
 }
 
 func (r *Reconciler) applying(ctx context.Context, cr *api.ChangeRequest, now time.Time) (ctrl.Result, error) {
+	if cr.Spec.Operation == api.OperationModelPromote {
+		phase, reason, msg := r.evaluateAIOrOrdinaryApprovals(ctx, cr)
+		if phase != api.PhaseApproved {
+			r.setCondition(cr, "Approved", metav1.ConditionFalse, reason, msg)
+			return r.transition(ctx, cr, phase, reason, msg)
+		}
+	}
+
 	if Expired(cr, now, r.ttl()) {
 		return r.expire(ctx, cr)
 	}
@@ -205,7 +218,7 @@ func (r *Reconciler) applying(ctx context.Context, cr *api.ChangeRequest, now ti
 			return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 		}
 	}
-	if cr.Spec.Operation == api.OperationClusterAttach || cr.Spec.Operation == api.OperationClusterDetach {
+	if cr.Spec.Target.Kind == "AI" || cr.Spec.Operation == api.OperationClusterAttach || cr.Spec.Operation == api.OperationClusterDetach {
 		locked, e := r.acquireLease(ctx, cr)
 		if e != nil {
 			return r.retry(ctx, cr, "LeaseUnavailable", e, now)
@@ -214,7 +227,18 @@ func (r *Reconciler) applying(ctx context.Context, cr *api.ChangeRequest, now ti
 			return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 		}
 	}
+	schedule, scheduleErr := r.promotionSchedule(ctx, cr)
+	if scheduleErr != nil {
+		r.releaseLease(ctx, cr)
+		return r.retry(ctx, cr, "EvaluationScheduleUnavailable", scheduleErr, now)
+	}
 	res, e := handler.Apply(ctx, oc, cr)
+	if e == nil && res.Executed {
+		if err := errors.Join(r.applyPromotionSchedule(ctx, schedule), r.suspendRollbackSchedule(ctx, cr)); err != nil {
+			r.setCondition(cr, "Applied", metav1.ConditionFalse, "EvaluationSchedulePending", err.Error())
+			return ctrl.Result{RequeueAfter: 10 * time.Second}, r.save(ctx, cr)
+		}
+	}
 	if e == nil && res.Pending {
 		r.setCondition(cr, "Applied", metav1.ConditionFalse, "CleanupPending", res.Message)
 		return ctrl.Result{RequeueAfter: 10 * time.Second}, r.save(ctx, cr)

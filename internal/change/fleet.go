@@ -188,6 +188,33 @@ func (h clusterAttachHandler) Apply(ctx context.Context, _ *ocapi.Client, cr *ap
 	return Result{Executed: e == nil, Message: "external cluster assignment recorded"}, e
 }
 func (r *Reconciler) handler(op api.ChangeOperation) Handler {
+	if op == api.OperationContentLogAccess {
+		return contentAccessHandler{r.Client}
+	}
+	if op == api.OperationGuardrailChange {
+		return guardrailHandler{r.Client}
+	}
+	if op == api.OperationModelRetire {
+		return modelRetireHandler{r.Client}
+	}
+	if op == api.OperationCredentialRotate {
+		return aiKeyRotateHandler{r.Client, r.aiWorkload}
+	}
+	if op == api.OperationAPIKeyIssue {
+		return aiKeyIssueHandler{r.Client}
+	}
+	if op == api.OperationAIBudgetChange {
+		return aiBudgetHandler{r.Client}
+	}
+	if op == api.OperationModelPromote || op == api.OperationModelRollback {
+		return modelRevisionHandler{r.Client}
+	}
+	if op == api.OperationModelApprove {
+		return modelApproveHandler{r.Client}
+	}
+	if op == api.OperationAPIKeyRevoke {
+		return aiKeyRevokeHandler{r.Client}
+	}
 	if op == api.OperationClusterDetach {
 		return clusterDetachHandler{clusterAttachHandler{r.Client}}
 	}

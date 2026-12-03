@@ -102,7 +102,7 @@ func Plan(o *api.Organization, files []FileVersions) ([]Planned, []Skipped, erro
 			skip("the merge result differs from the reviewed head; change this entry in a new merge request")
 			continue
 		}
-		if !prod[h.Spec.Target.Environment] {
+		if h.Spec.AI == nil && !prod[h.Spec.Target.Environment] {
 			skip("environment " + h.Spec.Target.Environment + " is not a production environment of the organization; non-production bindings belong in the Flux-applied part of the repository")
 			continue
 		}
@@ -141,6 +141,9 @@ func sortedKeys(m map[string]Entry) []string {
 // full declared state.
 func plan(org string, b Entry, existed bool, h Entry) (Planned, error) {
 	s := h.Spec
+	if s.AI != nil {
+		return planAI(org, h)
+	}
 	model := s.Model
 	if model == "" {
 		model = api.ModelNormal

@@ -33,6 +33,7 @@ func run() error {
 	flag.StringVar(&installation, "installation", "aep", "Stable billing account ID")
 	flag.BoolVar(&secure, "s3-tls", true, "Use TLS for S3")
 	flag.BoolVar(&once, "once", false, "Collect the current hour and export pending days, then exit")
+	aiURL := flag.String("ai-meter-url", "", "cozyai meter URL; empty disables AI collection")
 	flag.Parse()
 	if dsn == "" {
 		return fmt.Errorf("dsn is required")
@@ -60,6 +61,13 @@ func run() error {
 		return e
 	}
 	collector := &cost.Collector{Client: client}
+	if *aiURL != "" {
+		token := os.Getenv("AI_METER_TOKEN")
+		if token == "" {
+			return fmt.Errorf("AI_METER_TOKEN is required with ai-meter-url")
+		}
+		collector.AI = &cost.AI{URL: *aiURL, Token: token}
+	}
 	if template != "" {
 		collector.OpenCost = &cost.OpenCost{URLTemplate: template}
 	}

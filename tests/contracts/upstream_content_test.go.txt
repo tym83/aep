@@ -1,0 +1,34 @@
+package guardrails
+
+import (
+ "context"
+ "os"
+ "testing"
+ "time"
+
+ "k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+ "k8s.io/apimachinery/pkg/runtime"
+ "sigs.k8s.io/controller-runtime/pkg/client/fake"
+)
+
+func TestAEPContentContract(t *testing.T) {
+ raw,err:=os.ReadFile(os.Getenv("AEP_CONTENT_CONTRACT_FIXTURE"));if err!=nil{t.Fatal(err)}
+ original:=&unstructured.Unstructured{}
+ if err=original.UnmarshalJSON(raw);err!=nil{t.Fatal(err)}
+ for _,tc:=range []struct{name string;mutate func(*unstructured.Unstructured);actor,tenant string;allow bool}{
+  {name:"two dual-role humans",allow:true},
+  {name:"wrong actor",actor:"another-human"},
+  {name:"wrong organization",tenant:"tenant-other-prod"},
+  {name:"expired",mutate:func(u *unstructured.Unstructured){_ = unstructured.SetNestedField(u.Object,time.Now().Add(-time.Minute).UTC().Format(time.RFC3339),"spec","window","end")}},
+  {name:"one human",mutate:func(u *unstructured.Unstructured){a,_,_:=unstructured.NestedSlice(u.Object,"status","approvals");a[1].(map[string]any)["user"]=a[0].(map[string]any)["user"];_ = unstructured.SetNestedSlice(u.Object,a,"status","approvals")}},
+  {name:"not approved",mutate:func(u *unstructured.Unstructured){_ = unstructured.SetNestedField(u.Object,"Pending","status","phase")}},
+ }{
+  t.Run(tc.name,func(t *testing.T){
+   u:=original.DeepCopy();if tc.mutate!=nil{tc.mutate(u)}
+   actor:=tc.actor;if actor==""{actor="reader"};tenant:=tc.tenant;if tenant==""{tenant="tenant-acme-prod"}
+   c:=fake.NewClientBuilder().WithScheme(runtime.NewScheme()).WithObjects(u).Build()
+   grant,err:=(ChangeRequests{Reader:c}).Authorize(context.Background(),actor,tenant,u.GetNamespace()+"/"+u.GetName())
+   if tc.allow {if err!=nil||grant.SystemUID!="system-uid"||grant.Actor!=actor||grant.Tenant!=tenant{t.Fatalf("%+v %v",grant,err)}} else if err==nil{t.Fatal("unauthorized content grant")}
+  })
+ }
+}

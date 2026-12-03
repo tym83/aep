@@ -53,6 +53,10 @@ func componentBinding(ns, roleKind, roleName, saNamespace, sa string) *unstructu
 func ComponentAccess(opt Options, org string, tiers []string) (roles, bindings map[string][]*unstructured.Unstructured) {
 	roles, bindings = map[string][]*unstructured.Unstructured{}, map[string][]*unstructured.Unstructured{}
 	if opt.ChangeRelease != "" {
+		for _, tier := range tiers {
+			ns := TenantNamespace(org, tier)
+			bindings[ns] = append(bindings[ns], componentBinding(ns, "ClusterRole", opt.ChangeNamespace+"-"+opt.ChangeRelease+"-ai-controller", opt.ChangeNamespace, opt.ChangeRelease+"-controller"))
+		}
 		ns := TenantNamespace(org, "")
 		components := []string{"api", "controller"}
 		if opt.ChangeGitOps {

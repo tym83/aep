@@ -147,6 +147,7 @@ type SREAgentLLM struct {
 }
 
 type OrganizationSpec struct {
+	AI       *AISpec       `json:"ai,omitempty"`
 	SREAgent *SREAgentSpec `json:"sreAgent,omitempty"`
 	VCS      *VCSSpec      `json:"vcs,omitempty"`
 	GitOps   *GitOpsSpec   `json:"gitops,omitempty"`

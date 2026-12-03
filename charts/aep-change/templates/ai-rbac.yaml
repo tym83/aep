@@ -1,0 +1,39 @@
+# Bound by the operator only in each organization's tier namespaces.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Release.Namespace }}-{{ .Release.Name }}-ai-controller
+rules:
+  - apiGroups: [ai.aenix.io]
+    resources: [aisystems]
+    verbs: [get]
+  - apiGroups: [ai.aenix.io]
+    resources: [aiguardrails]
+    verbs: [get, list, create, patch]
+  - apiGroups: [ai.aenix.io]
+    resources: [usagepolicies]
+    resourceNames: [default]
+    verbs: [get]
+  - apiGroups: [ai.aenix.io]
+    resources: [apikeys]
+    verbs: [get, create, patch]
+  - apiGroups: [ai.aenix.io]
+    resources: [models]
+    verbs: [get, list, create, delete]
+  - apiGroups: [ai.aenix.io]
+    resources: [modelapprovals]
+    verbs: [get, create, patch]
+  - apiGroups: [ai.aenix.io]
+    resources: [inferenceendpoints]
+    verbs: [get, list, create, patch]
+  - apiGroups: [ai.aenix.io]
+    resources: [evaluations]
+    verbs: [get]
+  - apiGroups: [ai.aenix.io]
+    resources: [evaluationschedules]
+    verbs: [get, create, patch]
+  # Only the resolver credential of this tier; no tenant-wide Secret reads.
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [kubernetes-apps-admin-kubeconfig]
+    verbs: [get]

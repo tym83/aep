@@ -50,12 +50,21 @@ rules:
   - apiGroups: [aep.aenix.io]
     resources: [organizations, organizations/status, organizations/finalizers, controlplanes, controlplanes/status, controlplanes/finalizers, externalclusters, externalclusters/status, externalclusters/finalizers, changerequests]
     verbs: [get, list, watch, update, patch, delete]
+  - apiGroups: [aep.aenix.io]
+    resources: [ratecards]
+    verbs: [get, list]
+  - apiGroups: [ai.aenix.io]
+    resources: [usagepolicies]
+    verbs: [get, create, patch]
+  - apiGroups: [ai.aenix.io]
+    resources: [apikeys]
+    verbs: [get, list, create, update, patch, delete]
   - apiGroups: [apps.cozystack.io]
     resources: [tenants, kuberneteses, kubernetesnodeses, openbaos]
     verbs: [get, list, watch, create, update, patch, delete]
   # These rights are also delegated to namespace-scoped bridge Roles.
   - apiGroups: [apps.cozystack.io]
-    resources: [postgreses, redises]
+    resources: [postgreses, redises, buckets, qdrants]
     verbs: [get, list, watch, create, update, patch, delete]
   - apiGroups: [core.cozystack.io]
     resources: [tenantsecrets]
@@ -105,6 +114,7 @@ rules:
   {{- $ca := include "aep.componentAccess" . | fromJson }}
   {{- $bindable := list }}
   {{- with $ca.changeRelease }}
+  {{- $bindable = append $bindable (printf "%s-%s-ai-controller" $ca.changeNamespace .) }}
   {{- $bindable = append $bindable (printf "%s-%s-org-api" $ca.changeNamespace .) }}
   {{- $bindable = append $bindable (printf "%s-%s-org-controller" $ca.changeNamespace .) }}
   {{- if $ca.changeGitOps }}

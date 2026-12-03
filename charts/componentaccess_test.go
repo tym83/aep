@@ -13,7 +13,7 @@ func TestComponentAccessClusterRoles(t *testing.T) {
 	if err != nil {
 		t.Fatal(out, err)
 	}
-	for _, name := range []string{"default-test-org-api", "default-test-org-controller"} {
+	for _, name := range []string{"default-test-ai-controller", "default-test-org-api", "default-test-org-controller"} {
 		if !strings.Contains(out, "kind: ClusterRole\nmetadata:\n  name: "+name+"\n") {
 			t.Fatalf("aep-change without organizations lacks ClusterRole %s:\n%s", name, out)
 		}
@@ -33,7 +33,7 @@ func TestComponentAccessClusterRoles(t *testing.T) {
 		t.Fatal(out, err)
 	}
 	for _, want := range []string{
-		`resourceNames: ["default-test-org-api","default-test-org-controller","aep-system-test-tenant"]`,
+		`resourceNames: ["default-test-ai-controller","default-test-org-api","default-test-org-controller","aep-system-test-tenant"]`,
 		`"--change-release=test"`, `"--change-service-account-namespace=default"`, `"--change-secret-name-template=aep-change-{org}"`,
 		`"--mcp-release=test"`, `"--mcp-service-account-namespace=aep-system"`,
 	} {
@@ -58,7 +58,7 @@ func TestComponentAccessGitOpsClusterRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(out, err)
 	}
-	if !strings.Contains(out, `resourceNames: ["default-test-org-api","default-test-org-controller","default-test-org-gitops"]`) {
+	if !strings.Contains(out, `resourceNames: ["default-test-ai-controller","default-test-org-api","default-test-org-controller","default-test-org-gitops"]`) {
 		t.Fatal("aep-operator cannot bind the gitops source ClusterRole")
 	}
 }

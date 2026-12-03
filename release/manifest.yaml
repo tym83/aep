@@ -184,7 +184,7 @@ artifacts:
   ref: oci://ghcr.io/tym83/aep/charts/aep-builds
   signature: required-at-publish
   version: 0.3.0
-- digest: sha256:84d3fbdea72c26c6220a06b95d5cf8bd7c491d256f68f6d47a28fd8b81fd6d38
+- digest: sha256:07be2cfef20f7705d3a0008ac197c1cfd0f6ed225267f90f7eb6567be685747d
   kind: chart
   layout: release/artifacts
   ref: oci://ghcr.io/tym83/aep/charts/aep-change
@@ -196,7 +196,7 @@ artifacts:
   ref: oci://ghcr.io/tym83/aep/charts/aep-component-types
   signature: required-at-publish
   version: 0.4.0
-- digest: sha256:5c2c0ac946f7c2f971086da8e137a7ffb876e01474f717935429d360e293150a
+- digest: sha256:75febc41a3d36e6905bf167fc12b73bd146419a2484e38f14e2bb1767c4d442e
   kind: chart
   layout: release/artifacts
   ref: oci://ghcr.io/tym83/aep/charts/aep-cost-ledger
@@ -208,7 +208,7 @@ artifacts:
   ref: oci://ghcr.io/tym83/aep/charts/aep-cp-backup
   signature: required-at-publish
   version: 0.1.5
-- digest: sha256:2ac624ac56002cddc7e2c403c7f174a2532377b58204009c82d3c1def90cf52b
+- digest: sha256:97f457dbbe762df7bfcdf7401e803f7d7bf1ffd1d645dfb006a712bcb32a48f5
   kind: chart
   layout: release/artifacts
   ref: oci://ghcr.io/tym83/aep/charts/aep-gitlab
@@ -226,13 +226,13 @@ artifacts:
   ref: oci://ghcr.io/tym83/aep/charts/aep-llm
   signature: required-at-publish
   version: 0.1.3
-- digest: sha256:77bdd18cb8e3ec91e6c511d62a22e47ebc8afd3e500f7e1f4e039139993e07dd
+- digest: sha256:5d105ebe5cf61c80fadda6f472b1969b3e0a876dc92e5bcdb9d311a0fed81c35
   kind: chart
   layout: release/artifacts
   ref: oci://ghcr.io/tym83/aep/charts/aep-mcp
   signature: required-at-publish
   version: 0.1.5
-- digest: sha256:0073118a029d9349f67f9b500629a255caa78f4194333df3120de763e4763b1c
+- digest: sha256:a23f1ef3a19e2d121b14b8fa2903b214bad820a32f8464290a74f946fef3bdf2
   kind: chart
   layout: release/artifacts
   ref: oci://ghcr.io/tym83/aep/charts/aep-operator
@@ -385,5 +385,5 @@ artifacts:
   ref: registry.k8s.io/kubectl
   signature: sha256:77ca989196efec4180f9ece74600f78388bf5dc6b514f0f26a7ecee0562ab8e8
   version: v1.36.0
-inputs: c8e45761fbaf676b63157699c4d8ec9c41f56f62c27d9f8c57fa1db15f5946c5
+inputs: 8b6e9160596d60f2f8f64498d240ba1d6dee9cf18a16df868145a62c874d6c7c
 schema: 1

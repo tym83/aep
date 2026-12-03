@@ -81,6 +81,8 @@ func parseFlags(fs *flag.FlagSet, args []string) (*operator.Reconciler, *setting
 	fs.StringVar(&o.DefaultControlPlane, "default-control-plane", "", "ControlPlane resource serving Organizations without controlPlaneRef; when set, the legacy aep-cp kubeconfig flags may be omitted")
 	fs.StringVar(&o.CPNamespace, "aepcp-tenant-namespace", "tenant-aep-cp", "Management namespace containing the aep-cp cluster")
 	fs.StringVar(&o.CPCluster, "aepcp-cluster", "aepcp", "Cozystack aep-cp cluster name")
+	fs.StringVar(&o.AIBootstrapNamespace, "ai-bootstrap-namespace", "cozy-ai", "Namespace of cozyai bootstrap enrollment ConfigMaps")
+	fs.StringVar(&o.AIGatewayURL, "ai-gateway-url", "", "Public HTTPS cozyai gateway base URL")
 	fs.StringVar(&o.GatewayHostTemplate, "gateway-host-template", "cluster-gateway.{{.DashedIP}}.nip.io", "Go template with ClusterIP and DashedIP")
 	fs.BoolVar(&o.TenantEgressWorkaround, "tenant-egress-workaround", true, "Allow root etcd and ingress until cozystack#5442 ships")
 	fs.StringVar(&o.BridgeImage, "bridge-image", "ghcr.io/tym83/aep-bridge:"+version.Version, "Bridge container image (required)")

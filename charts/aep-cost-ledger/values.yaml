@@ -6,6 +6,8 @@ image:
 credentialsSecret: ""
 installation: aep
 tierOpenCostURLTemplate: ""
+# When enabled, credentialsSecret must also contain AI_METER_TOKEN.
+aiMeterURL: ""
 s3TLS: true
 s3Region: us-east-1
 resources:

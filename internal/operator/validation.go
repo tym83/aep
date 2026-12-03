@@ -5,7 +5,7 @@ import (
 	"fmt"
 	api "github.com/tym83/aep/api/v1alpha1"
 	"github.com/tym83/aep/internal/kinds"
-	"k8s.io/apimachinery/pkg/api/resource"
+	"github.com/tym83/aep/internal/policy"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"regexp"
 	"slices"
@@ -109,7 +109,7 @@ func Validate(o *api.Organization) error {
 			return fmt.Errorf("invalid maxPreset for %s", t)
 		}
 		for _, k := range s.Services.AllowedKinds {
-			if _, ok := kinds.Table[k]; !ok {
+			if _, ok := kinds.Table[k]; !ok && k != policy.LLMKind {
 				return fmt.Errorf("bridge does not support kind %s", k)
 			}
 		}
@@ -120,62 +120,15 @@ func Validate(o *api.Organization) error {
 		}
 	}
 	_, _, err := QuotaAllocation(o.Spec.Quotas, len(Tiers(o)))
-	return err
+	if err != nil {
+		return err
+	}
+	return ValidateAI(o)
 }
 
 // Quotas are the total user budget. Remainders go to the first tier, preserving the total.
 func QuotaAllocation(q api.Quotas, count int) ([]api.Quotas, api.Quotas, error) {
-	if count < 1 {
-		return nil, nil, fmt.Errorf("positive tier count required")
-	}
-	out := make([]api.Quotas, count)
-	for i := range out {
-		out[i] = api.Quotas{}
-	}
-	parent := api.Quotas{}
-	for _, key := range []string{"cpu", "memory"} {
-		if q[key] == "" {
-			return nil, nil, fmt.Errorf("quota %s required", key)
-		}
-	}
-	for k, v := range q {
-		if !slices.Contains([]string{"cpu", "memory", "storage", "gpu"}, k) {
-			return nil, nil, fmt.Errorf("unknown quota %s", k)
-		}
-		n, err := resource.ParseQuantity(v)
-		if err != nil || n.Sign() < 0 {
-			return nil, nil, fmt.Errorf("invalid quota %s", k)
-		}
-		scale := int64(1)
-		if k == "cpu" {
-			scale = 1000
-		}
-		total := n.Value()
-		if scale == 1000 {
-			total = n.MilliValue()
-		}
-		sum := resource.NewQuantity(0, resource.DecimalSI)
-		for i := range out {
-			value := total / int64(count)
-			if i == 0 {
-				value += total % int64(count)
-			}
-			part := resource.NewQuantity(value, n.Format)
-			if scale == 1000 {
-				part = resource.NewMilliQuantity(value, n.Format)
-			}
-			if k == "cpu" {
-				part.Add(resource.MustParse("20"))
-			}
-			if k == "memory" {
-				part.Add(resource.MustParse("8Gi"))
-			}
-			out[i][k] = part.String()
-			sum.Add(*part)
-		}
-		parent[k] = sum.String()
-	}
-	return out, parent, nil
+	return policy.OrganizationQuotaAllocation(q, count)
 }
 
 func PhysicalTier(o *api.Organization, tier string) string {

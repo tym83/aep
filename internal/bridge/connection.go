@@ -73,6 +73,9 @@ func ConnectionIdentity(spec map[string]any, kind string) (string, string) {
 	return d[0], u[0]
 }
 func (r *Reconciler) connect(ctx context.Context, c *api.ServiceClaim, m kinds.Mapping, name string) (bool, error) {
+	if c.Spec.Kind == "Bucket" {
+		return r.connectBucket(ctx, c, m, name)
+	}
 	svc := &corev1.Service{}
 	if e := r.Management.Get(ctx, types.NamespacedName{Namespace: r.TenantNamespace, Name: m.Service(name)}, svc); e != nil {
 		return false, e
@@ -98,7 +101,21 @@ func (r *Reconciler) connect(ctx context.Context, c *api.ServiceClaim, m kinds.M
 	if key == "" {
 		key = username
 	}
-	password, e := r.credential(ctx, m.Secret(name), key)
+	var password []byte
+	if c.Spec.Kind == "Qdrant" {
+		// The operator grants get on this exact name after verifying the binding.
+		// No tenant-wide Secret read, list or watch is needed.
+		secret := &corev1.Secret{}
+		e = r.Management.Get(ctx, types.NamespacedName{Namespace: r.TenantNamespace, Name: m.Secret(name)}, secret)
+		if e == nil {
+			password = secret.Data[key]
+			if len(password) == 0 {
+				e = fmt.Errorf("Qdrant API key is not available")
+			}
+		}
+	} else {
+		password, e = r.credential(ctx, m.Secret(name), key)
+	}
 	if e != nil {
 		return false, e
 	}
@@ -116,6 +133,9 @@ func (r *Reconciler) connect(ctx context.Context, c *api.ServiceClaim, m kinds.M
 	}
 	metadata := func(name string) metav1.ObjectMeta { return outputMeta(c, name) }
 	secret := &corev1.Secret{TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Secret"}, ObjectMeta: metadata(c.Name + "-conn"), Type: corev1.SecretTypeOpaque, Data: map[string][]byte{"host": []byte(host), "port": []byte(strconv.Itoa(int(m.Port))), "database": []byte(database), "username": []byte(username), "password": password, "uri": []byte(uri.String()), "ca.crt": ca}}
+	if c.Spec.Kind == "Qdrant" {
+		secret.Data = map[string][]byte{"endpoint": []byte(m.Scheme + "://" + net.JoinHostPort(host, strconv.Itoa(int(m.Port)))), "api_key": password}
+	}
 	local := &corev1.Service{TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Service"}, ObjectMeta: metadata(c.Name), Spec: corev1.ServiceSpec{Type: corev1.ServiceTypeClusterIP, Ports: []corev1.ServicePort{{Name: "database", Port: m.Port, Protocol: corev1.ProtocolTCP}}}}
 	portName, protocol, ready := "database", corev1.ProtocolTCP, true
 	endpoint := &discoveryv1.EndpointSlice{TypeMeta: metav1.TypeMeta{APIVersion: "discovery.k8s.io/v1", Kind: "EndpointSlice"}, ObjectMeta: metadata(c.Name), AddressType: addressType, Ports: []discoveryv1.EndpointPort{{Name: &portName, Protocol: &protocol, Port: &m.Port}}, Endpoints: []discoveryv1.Endpoint{{Addresses: []string{svc.Spec.ClusterIP}, Conditions: discoveryv1.EndpointConditions{Ready: &ready}}}}

@@ -26,6 +26,9 @@ spec:
             - {{ printf "--tier-opencost-url-template=%s" .Values.tierOpenCostURLTemplate | quote }}
             - {{ printf "--s3-tls=%t" .Values.s3TLS | quote }}
             - {{ printf "--s3-region=%s" .Values.s3Region | quote }}
+            {{- with .Values.aiMeterURL }}
+            - {{ printf "--ai-meter-url=%s" . | quote }}
+            {{- end }}
           envFrom:
             - secretRef:
                 name: {{ required "credentialsSecret required" .Values.credentialsSecret | quote }}

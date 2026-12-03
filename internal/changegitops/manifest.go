@@ -73,6 +73,7 @@ type ProductionRelease struct {
 // resource release); parameters and retainPolicy configure a resource
 // binding; state Absent decommissions it.
 type Spec struct {
+	AI           *aiDeclaration   `json:"ai,omitempty"`
 	Target       api.ChangeTarget `json:"target"`
 	State        string           `json:"state,omitempty"`
 	ReleaseName  string           `json:"releaseName,omitempty"`
@@ -114,6 +115,10 @@ func (s Spec) state() string {
 // effective is the part of the declared state that a change applies;
 // model and window only shape the change itself.
 func (s Spec) effective() string {
+	if s.AI != nil {
+		raw, _ := json.Marshal(s.AI)
+		return string(raw)
+	}
 	raw, _ := json.Marshal(struct {
 		State        string         `json:"state"`
 		ReleaseName  string         `json:"releaseName,omitempty"`
@@ -166,6 +171,14 @@ func Parse(file string, data []byte) ([]Entry, error) {
 		var generic any
 		if e = json.Unmarshal(raw, &generic); e != nil {
 			return nil, fmt.Errorf("%s document %d: %w", file, i, e)
+		}
+		if obj, ok := generic.(map[string]any); ok && obj["apiVersion"] == "ai.aenix.io/v1alpha1" {
+			entry, err := parseAI(file, raw)
+			if err != nil {
+				return nil, fmt.Errorf("%s document %d: %w", file, i, err)
+			}
+			out = append(out, entry)
+			continue
 		}
 		if e = schema.Validate(generic); e != nil {
 			return nil, fmt.Errorf("%s document %d does not match the ProductionRelease schema: %w", file, i, e)

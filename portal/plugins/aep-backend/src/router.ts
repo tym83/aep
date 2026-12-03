@@ -3,6 +3,7 @@ import express from 'express';
 export function createRouter(options: {
   readApiUrl: string;
   changeApiUrl: string;
+  aiApiUrl?: string;
   fetch?: typeof fetch;
 }) {
   const router = express.Router();
@@ -10,6 +11,11 @@ export function createRouter(options: {
   router.use(express.json({ limit: '64kb' }));
   // Only explicitly supported routes can reach upstream services. Never accept a URL from callers.
   router.use(async (req, res) => {
+    const ai =
+      req.method === 'GET' &&
+      /^\/v1\/organizations\/[a-z0-9-]+\/ai\/(models|endpoints|keys|systems|evaluations)$/.test(
+        req.path,
+      );
     const read =
       req.method === 'GET' &&
       (/^\/v1\/me$/.test(req.path) ||
@@ -22,7 +28,7 @@ export function createRouter(options: {
         /^\/v1\/changes\/[a-z0-9-]+\/[a-z0-9-]+$/.test(req.path)) ||
       (req.method === 'POST' &&
         /^\/v1\/changes\/[a-z0-9-]+\/[a-z0-9-]+\/decision$/.test(req.path));
-    if (!read && !change) {
+    if (!read && !change && !ai) {
       res.status(404).json({ error: 'Unsupported AEP route' });
       return;
     }
@@ -49,13 +55,29 @@ export function createRouter(options: {
       }
       headers[required] = value;
     }
+    if (ai && !options.aiApiUrl) {
+      res.status(503).json({ error: 'AI API is not configured' });
+      return;
+    }
+    const aiTier = req.query.tier ?? 'nonprod';
+    if (ai && aiTier !== 'nonprod' && aiTier !== 'prod') {
+      res.status(400).json({ error: 'Invalid AI tier' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
     try {
       const upstream = await request(
-        `${(read ? options.readApiUrl : options.changeApiUrl).replace(
-          /\/$/,
-          '',
-        )}${req.path}${
-          req.path.endsWith('/costs') ? costQuery(req.query) : ''
+        `${(ai
+          ? options.aiApiUrl!
+          : read
+          ? options.readApiUrl
+          : options.changeApiUrl
+        ).replace(/\/$/, '')}${req.path}${
+          ai
+            ? `?tier=${aiTier}`
+            : req.path.endsWith('/costs')
+            ? costQuery(req.query)
+            : ''
         }`,
         {
           method: req.method,
@@ -65,6 +87,34 @@ export function createRouter(options: {
           signal: AbortSignal.timeout(15000),
         },
       );
+      if (ai && upstream.ok) {
+        const body = await upstream.json();
+        if (!Array.isArray(body.items)) throw new Error('Invalid AI response');
+        // Project only presentation fields. Never pass key material or free-form
+        // specs from an upstream response to the browser.
+        res.status(upstream.status).json({
+          items: body.items.map((item: any) => ({
+            metadata: { name: String(item.metadata?.name ?? item.name ?? '') },
+            status: {
+              phase:
+                typeof item.status?.phase === 'string'
+                  ? item.status.phase
+                  : undefined,
+              state:
+                typeof item.status?.state === 'string'
+                  ? item.status.state
+                  : undefined,
+            },
+          })),
+        });
+        return;
+      }
+      if (ai) {
+        res
+          .status(upstream.status)
+          .json({ error: `AI request failed (${upstream.status})` });
+        return;
+      }
       const etag = upstream.headers.get('etag');
       if (etag) res.setHeader('ETag', etag);
       res

@@ -31,7 +31,10 @@ type BackupConfig struct {
 	RetentionPolicy string `json:"retentionPolicy"`
 }
 type Config struct {
-	Backup *BackupConfig `json:"backup,omitempty"`
+	AIBudgetStandard map[string]map[string]AIBudgetCeiling `json:"aiBudgetStandard,omitempty"`
+	AIPromotion      map[string]AIPromotionPolicy          `json:"aiPromotion,omitempty"`
+	AI               *AIConfig                             `json:"ai,omitempty"`
+	Backup           *BackupConfig                         `json:"backup,omitempty"`
 	// BackupPolicy names the operator-resolved schedule and class.
 	BackupPolicy string            `json:"backupPolicy,omitempty"`
 	Kinds        map[string]Limits `json:"kinds"`
@@ -62,6 +65,37 @@ func Load(path string) (Config, error) {
 	}
 	if c.BackupPolicy != "" && len(validation.IsDNS1123Subdomain(c.BackupPolicy)) > 0 {
 		return c, fmt.Errorf("invalid backupPolicy reference")
+	}
+	for org, tiers := range c.AIBudgetStandard {
+		if len(validation.IsDNS1123Label(org)) > 0 {
+			return c, fmt.Errorf("invalid standard AI budget organization")
+		}
+		for tier, limit := range tiers {
+			if tier != "nonprod" && tier != "prod" {
+				return c, fmt.Errorf("invalid standard AI budget tier")
+			}
+			if limit.TokensMonthly != "" && !amountPattern.MatchString(limit.TokensMonthly) {
+				return c, fmt.Errorf("invalid standard token ceiling")
+			}
+			for class, n := range limit.GPU {
+				if n < 0 || len(validation.IsDNS1123Label(class)) > 0 {
+					return c, fmt.Errorf("invalid standard GPU ceiling")
+				}
+			}
+		}
+	}
+	for org, p := range c.AIPromotion {
+		if len(validation.IsDNS1123Label(org)) > 0 {
+			return c, fmt.Errorf("invalid AI promotion organization %s", org)
+		}
+		if err := p.Validate(); err != nil {
+			return c, err
+		}
+	}
+	if c.AI != nil {
+		if err := c.AI.Validate(); err != nil {
+			return c, err
+		}
 	}
 	for k, l := range c.Kinds {
 		m, ok := kinds.Table[k]
@@ -203,6 +237,9 @@ func ScaleWithinLimits(l Limits, configs map[string]any) error {
 
 func Validate(c *api.ServiceClaim, cfg Config, allowed []string) (map[string]any, error) {
 	l, ok := cfg.Kinds[c.Spec.Kind]
+	if c.Spec.Kind == LLMKind {
+		l, ok = Limits{AllowedParameters: LLMParameters}, cfg.AI != nil
+	}
 	if !ok || !slices.Contains(allowed, c.Spec.Kind) {
 		return nil, fmt.Errorf("kind %q is not allowed", c.Spec.Kind)
 	}
@@ -235,6 +272,12 @@ func Validate(c *api.ServiceClaim, cfg Config, allowed []string) (map[string]any
 			}
 			out[k] = value
 		}
+	}
+	if c.Spec.Kind == LLMKind {
+		return validateLLM(out, cfg.AI)
+	}
+	if c.Spec.Kind == "Bucket" {
+		return validateBucket(out)
 	}
 	for _, k := range []string{"resourcesPreset", "size", "replicas"} {
 		if _, ok := out[k]; !ok {

@@ -154,3 +154,79 @@ it('forwards only supported cost query parameters', async () => {
     }),
   );
 });
+
+it('confines AI proxy routes, forwards the user token and omits key material', async () => {
+  const upstream = jest.fn().mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        items: [
+          {
+            metadata: { name: 'app-key' },
+            status: { phase: 'Active', key: 'status-secret' },
+            key: 'secret-material',
+          },
+        ],
+      }),
+      { status: 200 },
+    ),
+  );
+  const app = express().use(
+    createRouter({
+      readApiUrl: 'http://read',
+      changeApiUrl: 'http://change',
+      aiApiUrl: 'https://ai.example',
+      fetch: upstream,
+    }),
+  );
+  for (const resource of [
+    'models',
+    'endpoints',
+    'keys',
+    'systems',
+    'evaluations',
+  ]) {
+    upstream.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          items: [{ metadata: { name: 'item' }, key: 'secret-material' }],
+        }),
+        { status: 200 },
+      ),
+    );
+    const response = await request(app)
+      .get(`/v1/organizations/acme/ai/${resource}?tier=prod&url=https://evil`)
+      .set('x-openchoreo-token', 'user');
+    expect(response.status).toBe(200);
+    expect(response.text).not.toContain('secret-material');
+    expect(upstream).toHaveBeenLastCalledWith(
+      `https://ai.example/v1/organizations/acme/ai/${resource}?tier=prod`,
+      expect.objectContaining({
+        headers: { Authorization: 'Bearer user', Accept: 'application/json' },
+        redirect: 'error',
+      }),
+    );
+  }
+  upstream.mockClear();
+  expect(
+    (
+      await request(app)
+        .get('/v1/organizations/acme/ai/keys/material')
+        .set('x-openchoreo-token', 'user')
+    ).status,
+  ).toBe(404);
+  expect(
+    (
+      await request(app)
+        .post('/v1/organizations/acme/ai/keys')
+        .set('x-openchoreo-token', 'user')
+    ).status,
+  ).toBe(404);
+  expect(
+    (
+      await request(app)
+        .get('/v1/organizations/acme/ai/models?tier=other')
+        .set('x-openchoreo-token', 'user')
+    ).status,
+  ).toBe(400);
+  expect(upstream).not.toHaveBeenCalled();
+});

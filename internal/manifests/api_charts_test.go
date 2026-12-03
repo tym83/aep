@@ -27,8 +27,13 @@ func renderAPIChart(t *testing.T, chart, fixture string, extra ...string) []map[
 func TestChangeChartRBAC(t *testing.T) {
 	docs := renderAPIChart(t, "aep-change", "change.yaml", "-f", "../../charts/ci/change-tls.yaml")
 	roles, clusterRoles, orgClusterRoles, crds := 0, 0, 0, 0
+	aiRoles := 0
 	for _, doc := range docs {
 		switch doc["kind"] {
+		case "ClusterRoleBinding":
+			if doc["roleRef"].(map[string]any)["name"] == "management-test-ai-controller" {
+				t.Fatal("AI role must only be bound in tier namespaces")
+			}
 		case "CustomResourceDefinition":
 			if doc["metadata"].(map[string]any)["name"] != "changerequests.aep.aenix.io" {
 				t.Fatal("unexpected bundled CRD")
@@ -48,13 +53,37 @@ func TestChangeChartRBAC(t *testing.T) {
 						t.Fatalf("%s grants more than organization ChangeRequest rights: %v", role.Name, rule)
 					}
 				}
+			} else if doc["kind"] == "ClusterRole" && role.Name == "management-test-ai-controller" {
+				aiRoles++
+				expected := map[string][]string{"aisystems": {"get"}, "aiguardrails": {"get", "list", "create", "patch"}, "usagepolicies": {"get"}, "apikeys": {"get", "create", "patch"}, "models": {"get", "list", "create", "delete"}, "modelapprovals": {"get", "create", "patch"}, "inferenceendpoints": {"get", "list", "create", "patch"}, "evaluations": {"get"}, "evaluationschedules": {"get", "create", "patch"}}
+				if len(role.Rules) != len(expected)+1 {
+					t.Fatal("unexpected AI role rules")
+				}
+				for _, rule := range role.Rules {
+					if slices.Equal(rule.Resources, []string{"secrets"}) {
+						if !slices.Equal(rule.APIGroups, []string{""}) || !slices.Equal(rule.ResourceNames, []string{"kubernetes-apps-admin-kubeconfig"}) || !slices.Equal(rule.Verbs, []string{"get"}) {
+							t.Fatal("rotation resolver credential is not name bound")
+						}
+						continue
+					}
+					if slices.Equal(rule.Resources, []string{"usagepolicies"}) && !slices.Equal(rule.ResourceNames, []string{"default"}) {
+						t.Fatal("usage policy read must be name bound")
+					}
+					if len(rule.Resources) != 1 || !slices.Equal(rule.APIGroups, []string{"ai.aenix.io"}) || !slices.Equal(rule.Verbs, expected[rule.Resources[0]]) {
+						t.Fatalf("unexpected AI privilege: %+v", rule)
+					}
+				}
 			} else if doc["kind"] == "ClusterRole" {
 				clusterRoles++
-				if len(role.Rules) != 1 || !slices.Equal(role.Rules[0].APIGroups, []string{"aep.aenix.io"}) ||
+				if len(role.Rules) != 2 || !slices.Equal(role.Rules[0].APIGroups, []string{"aep.aenix.io"}) ||
 					!slices.Equal(role.Rules[0].Resources, []string{"changerequests", "organizations"}) ||
 					!slices.Equal(role.Rules[0].Verbs, []string{"get", "list", "watch"}) {
-					t.Fatal("cluster permissions must only read ChangeRequests and Organizations")
+					t.Fatal("unexpected change-controller discovery permissions")
 				}
+				if !slices.Equal(role.Rules[1].APIGroups, []string{"aep.aenix.io"}) || !slices.Equal(role.Rules[1].Resources, []string{"organizations"}) || !slices.Equal(role.Rules[1].Verbs, []string{"patch"}) {
+					t.Fatal("budget writer must only patch Organizations")
+				}
+
 			} else {
 				roles++
 				if !slices.Contains([]string{"org-acme", "org-example", "change-leases"}, role.Namespace) {
@@ -68,6 +97,9 @@ func TestChangeChartRBAC(t *testing.T) {
 					}
 				}
 				if slices.Contains(rule.Resources, "secrets") {
+					if role.Name == "management-test-ai-controller" {
+						continue
+					}
 					want := "credentials-" + role.Namespace[len("org-"):]
 					if !slices.Equal(rule.ResourceNames, []string{want}) || !slices.Equal(rule.Verbs, []string{"get"}) {
 						t.Fatal("credentials must be restricted to an exact Secret and get only")
@@ -81,7 +113,7 @@ func TestChangeChartRBAC(t *testing.T) {
 			}
 		}
 	}
-	if roles != 5 || clusterRoles != 1 || orgClusterRoles != 2 || crds != 1 {
+	if roles != 5 || clusterRoles != 1 || orgClusterRoles != 2 || crds != 1 || aiRoles != 1 {
 		t.Fatalf("incomplete RBAC/CRD: roles=%d clusterRoles=%d orgClusterRoles=%d crds=%d", roles, clusterRoles, orgClusterRoles, crds)
 	}
 }

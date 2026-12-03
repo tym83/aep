@@ -16,7 +16,8 @@ import (
 
 func bridgeRules() []any {
 	return []any{
-		rule("apps.cozystack.io", []string{"postgreses", "redises"}, []string{"get", "list", "watch", "create", "update", "patch", "delete"}),
+		rule("apps.cozystack.io", []string{"postgreses", "redises", "buckets", "qdrants"}, []string{"get", "list", "watch", "create", "update", "patch", "delete"}),
+		rule("ai.aenix.io", []string{"apikeys"}, []string{"get", "create", "update", "patch", "delete"}),
 		rule("core.cozystack.io", []string{"tenantsecrets"}, []string{"get", "list", "watch"}),
 		rule("helm.toolkit.fluxcd.io", []string{"helmreleases"}, []string{"get", "list", "watch"}),
 		rule("backups.cozystack.io", []string{"backups"}, []string{"get", "list"}),
@@ -68,6 +69,13 @@ func (s *session) bridges(ctx context.Context) error {
 		}
 		role := obj("rbac.authorization.k8s.io/v1", "Role", tenant, name, nil)
 		role.Object["rules"] = bridgeRules()
+		keyRule, err := s.qdrantKeyRule(ctx, tier)
+		if err != nil {
+			return err
+		}
+		if keyRule != nil {
+			role.Object["rules"] = append(role.Object["rules"].([]any), keyRule)
+		}
 		if e = s.r.Management.apply(ctx, s.o, "roles", role); e != nil {
 			return e
 		}
@@ -78,6 +86,14 @@ func (s *session) bridges(ctx context.Context) error {
 			return e
 		}
 		p := policy.Default()
+		if policy.OrganizationAIReady(s.o) {
+			if ai, ok := s.o.Spec.AI.Tiers[tier]; ok && s.r.Options.AIGatewayURL != "" {
+				p.AI = &policy.AIConfig{GatewayURL: s.r.Options.AIGatewayURL, AllowedModels: ai.Models.Allowed, TokensMonthly: ai.TokensMonthly}
+				if err := p.AI.Validate(); err != nil {
+					return err
+				}
+			}
+		}
 		services := s.o.Spec.Tiers[tier].Services
 		p.BackupPolicy = services.BackupPolicy
 		p.Backup, e = s.backupPolicy(ctx, tier)

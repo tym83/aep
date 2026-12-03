@@ -17,6 +17,8 @@ import (
 )
 
 type Options struct {
+	AIGatewayURL                                                                        string
+	AIBootstrapNamespace                                                                string
 	SREAgentChartName, SREAgentChartVersion                                             string
 	SREAgentChartSourceKind, SREAgentChartSourceName, SREAgentChartSourceNamespace      string
 	SREAgentMCPURL, SREAgentTokenURL, SREAgentIssuer, SREAgentAudience, SREAgentJWKSURL string
@@ -118,7 +120,7 @@ type session struct {
 	sreAgentMessage, sreAgentOKReason string
 }
 
-var conditionTypes = []string{"TenantsReady", ComponentAccessCondition, "ClustersReady", "NetworkPathsReady", "DataPlanesConnected", "PoliciesReady", "OpenChoreoNamespaceReady", "BridgesReady", "AccessReady", KeycloakClientsCondition, "SecretStoreReady", "VCSReady", GitOpsCondition, ProjectBindingsCondition, "ArgoCDReady", ITSMCondition, SREAgentCondition}
+var conditionTypes = []string{"TenantsReady", ComponentAccessCondition, "ClustersReady", "NetworkPathsReady", "DataPlanesConnected", "PoliciesReady", "OpenChoreoNamespaceReady", "BridgesReady", AICondition, "AccessReady", KeycloakClientsCondition, "SecretStoreReady", "VCSReady", GitOpsCondition, ProjectBindingsCondition, "ArgoCDReady", ITSMCondition, SREAgentCondition}
 
 func retryLimiter() workqueue.TypedRateLimiter[ctrl.Request] {
 	return workqueue.NewTypedItemExponentialFailureRateLimiter[ctrl.Request](5*time.Millisecond, 2*time.Minute)
@@ -210,6 +212,7 @@ func (s *session) steps() []reconcileStep {
 		// Clients after the groups; Argo CD and builds read their Secrets.
 		{name: KeycloakClientsCondition, run: s.keycloakClients, message: s.keycloakClientsMessage},
 		{name: "BridgesReady", run: s.bridges},
+		{name: AICondition, run: s.ai, message: s.aiMessage},
 		{name: "VCSReady", run: s.vcs},
 		// The organization repository confines its identity before Flux
 		// applies anything; it reads the same VCS read credential.
@@ -316,6 +319,8 @@ func organizationStepPolicy(o *api.Organization, steps []reconcileStep) []reconc
 				}
 				return "Argo CD disabled"
 			}
+		case AICondition:
+			out[i].nonBlocking, out[i].holdsReady = true, true
 		case ComponentAccessCondition:
 			// A missing grant breaks a component for this organization only;
 			// the Organization stays Pending until it is fixed.

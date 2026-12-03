@@ -2,6 +2,8 @@ package change
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"time"
 
 	api "github.com/tym83/aep/api/v1alpha1"
@@ -16,6 +18,13 @@ const leaseDuration = 60 * time.Second
 // leaseName serializes applies per target binding: one Lease per target key
 // in the organization namespace.
 func leaseName(cr *api.ChangeRequest) string {
+	if cr.Spec.Target.Kind == "AI" {
+		// Retirement spans model and endpoint targets. Serialize AI mutations in
+		// the tier so a concurrent promotion cannot restore a retiring reference.
+		hash := sha256.Sum256([]byte(cr.Spec.Organization + "\x00" + cr.Spec.Target.Environment))
+		return fmt.Sprintf("aep-change-ai-%x", hash[:12])
+	}
+
 	key := cr.Status.TargetKey
 	if key == "" {
 		key = TargetKey(cr.Spec)
@@ -30,6 +39,7 @@ func leaseName(cr *api.ChangeRequest) string {
 // another live holder owns it.
 func (r *Reconciler) acquireLease(ctx context.Context, cr *api.ChangeRequest) (bool, error) {
 	now := r.now()
+	identity := r.leaseIdentity(cr)
 	key := types.NamespacedName{Namespace: cr.Namespace, Name: leaseName(cr)}
 	lease := &coordinationv1.Lease{}
 	e := r.Client.Get(ctx, key, lease)
@@ -37,7 +47,7 @@ func (r *Reconciler) acquireLease(ctx context.Context, cr *api.ChangeRequest) (b
 		lease = &coordinationv1.Lease{
 			ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name},
 			Spec: coordinationv1.LeaseSpec{
-				HolderIdentity:       &r.InstanceID,
+				HolderIdentity:       &identity,
 				LeaseDurationSeconds: ptr(int32(leaseDuration / time.Second)),
 				RenewTime:            &metav1.MicroTime{Time: now},
 			},
@@ -62,10 +72,10 @@ func (r *Reconciler) acquireLease(ctx context.Context, cr *api.ChangeRequest) (b
 		}
 		expired = lease.Spec.RenewTime.Add(d).Before(now)
 	}
-	if holder != "" && holder != r.InstanceID && !expired {
+	if holder != "" && holder != identity && !expired {
 		return false, nil
 	}
-	lease.Spec.HolderIdentity = &r.InstanceID
+	lease.Spec.HolderIdentity = &identity
 	lease.Spec.LeaseDurationSeconds = ptr(int32(leaseDuration / time.Second))
 	lease.Spec.RenewTime = &metav1.MicroTime{Time: now}
 	if e = r.Client.Update(ctx, lease); e != nil {
@@ -85,9 +95,20 @@ func (r *Reconciler) releaseLease(ctx context.Context, cr *api.ChangeRequest) {
 	if e := r.Client.Get(ctx, key, lease); e != nil {
 		return
 	}
-	if lease.Spec.HolderIdentity != nil && *lease.Spec.HolderIdentity == r.InstanceID {
+	if lease.Spec.HolderIdentity != nil && *lease.Spec.HolderIdentity == r.leaseIdentity(cr) {
 		_ = r.Client.Delete(ctx, lease)
 	}
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func (r *Reconciler) leaseIdentity(cr *api.ChangeRequest) string {
+	if cr.Spec.Target.Kind != "AI" {
+		return r.InstanceID
+	}
+	id := string(cr.UID)
+	if id == "" {
+		id = cr.Name
+	}
+	return r.InstanceID + "/" + id
+}

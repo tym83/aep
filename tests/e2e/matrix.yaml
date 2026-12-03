@@ -696,6 +696,231 @@
           ]
         }
       }
+    },
+    "ai-read-models-nonprod": {
+      "endpoint": "ai",
+      "path": "/v1/organizations/{org}/ai/models?tier=nonprod",
+      "method": "GET",
+      "allow": [
+        "developer",
+        "platform",
+        "approver",
+        "admin",
+        "auditor"
+      ],
+      "success": [
+        200
+      ]
+    },
+    "ai-create-models-nonprod": {
+      "endpoint": "ai",
+      "path": "/v1/organizations/{org}/ai/models?tier=nonprod",
+      "method": "POST",
+      "fixture": "ai-models",
+      "allow": [
+        "developer",
+        "platform",
+        "admin"
+      ],
+      "success": [
+        200,
+        201,
+        202
+      ]
+    },
+    "ai-read-models-prod": {
+      "endpoint": "ai",
+      "path": "/v1/organizations/{org}/ai/models?tier=prod",
+      "method": "GET",
+      "allow": [
+        "developer",
+        "platform",
+        "approver",
+        "admin",
+        "auditor"
+      ],
+      "success": [
+        200
+      ]
+    },
+    "ai-create-models-prod": {
+      "endpoint": "ai",
+      "path": "/v1/organizations/{org}/ai/models?tier=prod",
+      "method": "POST",
+      "fixture": "ai-models",
+      "allow": [],
+      "success": [
+        200,
+        201,
+        202
+      ]
+    },
+    "ai-read-endpoints-nonprod": {
+      "endpoint": "ai",
+      "path": "/v1/organizations/{org}/ai/endpoints?tier=nonprod",
+      "method": "GET",
+      "allow": [
+        "developer",
+        "platform",
+        "approver",
+        "admin",
+        "auditor"
+      ],
+      "success": [
+        200
+      ]
+    },
+    "ai-create-endpoints-nonprod": {
+      "endpoint": "ai",
+      "path": "/v1/organizations/{org}/ai/endpoints?tier=nonprod",
+      "method": "POST",
+      "fixture": "ai-endpoints",
+      "allow": [
+        "developer",
+        "platform",
+        "admin"
+      ],
+      "success": [
+        200,
+        201,
+        202
+      ]
+    },
+    "ai-read-endpoints-prod": {
+      "endpoint": "ai",
+      "path": "/v1/organizations/{org}/ai/endpoints?tier=prod",
+      "method": "GET",
+      "allow": [
+        "developer",
+        "platform",
+        "approver",
+        "admin",
+        "auditor"
+      ],
+      "success": [
+        200
+      ]
+    },
+    "ai-create-endpoints-prod": {
+      "endpoint": "ai",
+      "path": "/v1/organizations/{org}/ai/endpoints?tier=prod",
+      "method": "POST",
+      "fixture": "ai-endpoints",
+      "allow": [],
+      "success": [
+        200,
+        201,
+        202
+      ]
+    },
+    "ai-read-keys-nonprod": {
+      "endpoint": "ai",
+      "path": "/v1/organizations/{org}/ai/keys?tier=nonprod",
+      "method": "GET",
+      "allow": [
+        "developer",
+        "platform",
+        "approver",
+        "admin",
+        "auditor"
+      ],
+      "success": [
+        200
+      ]
+    },
+    "ai-create-keys-nonprod": {
+      "endpoint": "ai",
+      "path": "/v1/organizations/{org}/ai/keys?tier=nonprod",
+      "method": "POST",
+      "fixture": "ai-keys",
+      "allow": [
+        "developer",
+        "platform",
+        "admin"
+      ],
+      "success": [
+        200,
+        201,
+        202
+      ]
+    },
+    "ai-read-keys-prod": {
+      "endpoint": "ai",
+      "path": "/v1/organizations/{org}/ai/keys?tier=prod",
+      "method": "GET",
+      "allow": [
+        "developer",
+        "platform",
+        "approver",
+        "admin",
+        "auditor"
+      ],
+      "success": [
+        200
+      ]
+    },
+    "ai-create-keys-prod": {
+      "endpoint": "ai",
+      "path": "/v1/organizations/{org}/ai/keys?tier=prod",
+      "method": "POST",
+      "fixture": "ai-keys",
+      "allow": [],
+      "success": [
+        200,
+        201,
+        202
+      ]
+    },
+    "ai-read-key-material": {
+      "endpoint": "ai",
+      "path": "/v1/organizations/{org}/ai/keys/{aiKey}/material?tier=prod",
+      "method": "GET",
+      "allow": [],
+      "success": [
+        200
+      ]
+    },
+    "ai-read-content-without-grant": {
+      "endpoint": "ai",
+      "path": "/v1/organizations/{org}/ai/content?tier=prod",
+      "method": "GET",
+      "allow": [],
+      "success": [
+        200
+      ]
+    },
+    "ai-invoke-foreign-model": {
+      "endpoint": "ai",
+      "path": "/v1/organizations/{org}/ai/chat/completions",
+      "method": "POST",
+      "body": {
+        "model": "{foreignAIModel}",
+        "messages": [
+          {
+            "role": "user",
+            "content": "authorization probe"
+          }
+        ],
+        "max_tokens": 1
+      },
+      "allow": [],
+      "success": [
+        200
+      ]
+    },
+    "ai-read-costs": {
+      "endpoint": "ai",
+      "path": "/v1/organizations/{org}/ai/usage?tier=prod",
+      "method": "GET",
+      "allow": [
+        "platform",
+        "admin",
+        "auditor",
+        "finance"
+      ],
+      "success": [
+        200
+      ]
     }
   }
 }

@@ -320,6 +320,7 @@ func TestMCPRBAC(t *testing.T) {
 		t.Fatal(out, err)
 	}
 	allowed := map[string]string{
+		"models": "ai.aenix.io", "usagepolicies": "ai.aenix.io",
 		"events": "", "resourcequotas": "", "persistentvolumeclaims": "",
 		"postgreses": "apps.cozystack.io", "redises": "apps.cozystack.io", "kuberneteses": "apps.cozystack.io", "kubernetesnodeses": "apps.cozystack.io",
 		"kafkas": "apps.cozystack.io", "rabbitmqs": "apps.cozystack.io", "mysqls": "apps.cozystack.io", "clickhouses": "apps.cozystack.io",

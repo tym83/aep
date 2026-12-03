@@ -47,12 +47,21 @@ type opRule struct {
 }
 
 var opRules = map[api.ChangeOperation]opRule{
+	api.OperationGuardrailChange:     {kinds: []string{"AI"}, environment: true, desired: true, validateExtra: requireGuardrail},
+	api.OperationContentLogAccess:    {kinds: []string{"AI"}, environment: true, desired: true, validateExtra: requireContentAccess},
+	api.OperationModelRetire:         {kinds: []string{"AI"}, environment: true, desired: true, validateExtra: requireModelRetire},
+	api.OperationAPIKeyIssue:         {kinds: []string{"AI"}, environment: true, desired: true, validateExtra: requireAPIKeyIssue},
+	api.OperationAIBudgetChange:      {kinds: []string{"AI"}, environment: true, self: true, desired: true, validateExtra: requireAIBudget},
+	api.OperationModelPromote:        {kinds: []string{"AI"}, environment: true, desired: true, validateExtra: requireModelRevision},
+	api.OperationModelRollback:       {kinds: []string{"AI"}, environment: true, desired: true, validateExtra: requireModelRevision},
+	api.OperationModelApprove:        {kinds: []string{"AI"}, environment: true, desired: true, validateExtra: requireModelApprove},
+	api.OperationAPIKeyRevoke:        {kinds: []string{"AI"}, environment: true, desired: true, validateExtra: requireAIKeyRevoke},
 	api.OperationPromote:             {kinds: []string{"Component", "Resource", "Project"}, project: true, environment: true, desired: true, validateExtra: requireRelease},
 	api.OperationRollback:            {kinds: []string{"Component", "Resource", "Project"}, project: true, environment: true, desired: true, validateExtra: requireRelease},
 	api.OperationResourceUpdate:      {kinds: []string{"Resource"}, project: true, environment: true, desired: true, validateExtra: requireResourceUpdate},
 	api.OperationDecommission:        {kinds: []string{"Component", "Resource"}, environment: true, validateExtra: validateDecommission},
 	api.OperationResourceRestore:     {kinds: []string{"Resource"}, project: true, environment: true, desired: true},
-	api.OperationCredentialRotate:    {kinds: []string{"Resource"}, project: true, environment: true},
+	api.OperationCredentialRotate:    {kinds: []string{"Resource", "AI"}, environment: true, validateExtra: requireCredentialRotate},
 	api.OperationBreakglass:          {kinds: []string{"Organization"}, self: true, validateExtra: validateBreakglass},
 	api.OperationOrganizationChange:  {kinds: []string{"Organization"}, self: true, desired: true, validateExtra: requireOrgChange},
 	api.OperationPolicyException:     {kinds: []string{"Organization"}, self: true, desired: true, validateExtra: requirePolicyException},

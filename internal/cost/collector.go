@@ -11,6 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
+	"sort"
 	"strings"
 	"time"
 )
@@ -18,6 +19,7 @@ import (
 type Collector struct {
 	Client   dynamic.Interface
 	OpenCost *OpenCost
+	AI       *AI
 }
 
 func GVR(group, version, name string) schema.GroupVersionResource {
@@ -163,6 +165,22 @@ func (c *Collector) Collect(ctx context.Context, at time.Time) ([]Row, error) {
 	if e != nil {
 		return nil, e
 	}
+	classes := map[string]string{}
+	if c.AI != nil {
+		catalog, err := c.list(ctx, "ai.aenix.io", "v1alpha1", "gpuclasses", "")
+		if err != nil {
+			return nil, err
+		}
+		for _, class := range catalog {
+			device := str(&class, "spec", "source", "devicePlugin", "resourceName")
+			if device != "" {
+				if _, exists := classes[device]; exists {
+					return nil, fmt.Errorf("ambiguous GPUClass for %s", device)
+				}
+				classes[device] = class.GetName()
+			}
+		}
+	}
 	rows := []Row{}
 	orgs := []string{}
 	for _, o := range organizations {
@@ -171,6 +189,8 @@ func (c *Collector) Collect(ctx context.Context, at time.Time) ([]Row, error) {
 		tiers, _, _ := unstructured.NestedMap(o.Object, "spec", "tiers")
 		for tier := range tiers {
 			ns := "tenant-" + org + "-" + tier
+			_, configuredAI, _ := unstructured.NestedMap(o.Object, "spec", "ai", "tiers", tier)
+			aiEnabled := c.AI != nil && configuredAI
 			apps := []unstructured.Unstructured{}
 			for _, r := range []string{"postgreses", "redises", "kuberneteses", "buckets"} {
 				items, err := c.list(ctx, "apps.cozystack.io", "v1alpha1", r, ns)
@@ -184,6 +204,7 @@ func (c *Collector) Collect(ctx context.Context, at time.Time) ([]Row, error) {
 				return nil, err
 			}
 			vmRows := []Row{}
+			gpu := map[string]GPUAllocation{}
 			for i := range vms {
 				vm := &vms[i]
 				cpu, mem, err := c.VMSize(ctx, vm)
@@ -203,7 +224,29 @@ func (c *Collector) Collect(ctx context.Context, at time.Time) ([]Row, error) {
 					if !ok {
 						return nil, fmt.Errorf("missing GPU rate %s", model)
 					}
-					row.Cost += rate
+					// The AI branch separates only the app cluster's GPU charge.
+					// OpenCost continues distributing CPU/RAM and other VM capacity.
+					labels := vm.GetLabels()
+					release := labels["helm.toolkit.fluxcd.io/name"]
+					instance := labels["app.kubernetes.io/instance"]
+					deployment := str(vm, "spec", "template", "metadata", "labels", "cluster.x-k8s.io/deployment-name")
+					appVM := deployment == "kubernetes-apps-md0" || labels["cluster.x-k8s.io/cluster-name"] == "kubernetes-apps" || release == "kubernetes-apps" || release == "kubernetesnodes-apps-md0" || instance == "kubernetes-apps" || instance == "kubernetesnodes-apps-md0"
+					class := classes[model]
+					if aiEnabled && appVM && class != "" {
+						g := gpu[class]
+						if g.Class == "" {
+							base := row
+							base.Cost = 0
+							base.ResourceID = ns + "/Kubernetes/apps/gpu/" + class
+							base.ResourceName = class
+							g = GPUAllocation{Row: base, Class: class, Cluster: ns + "/kubernetes-apps-admin-kubeconfig"}
+						}
+						g.Count++
+						g.Row.Cost += rate
+						gpu[class] = g
+					} else {
+						row.Cost += rate
+					}
 				}
 				vmRows = append(vmRows, row)
 			}
@@ -217,6 +260,25 @@ func (c *Collector) Collect(ctx context.Context, at time.Time) ([]Row, error) {
 				}
 			}
 			rows = append(rows, vmRows...)
+			if aiEnabled {
+				names := make([]string, 0, len(gpu))
+				for name := range gpu {
+					names = append(names, name)
+				}
+				sort.Strings(names)
+				for _, name := range names {
+					allocated, err := c.AI.Allocate(ctx, gpu[name], at)
+					if err != nil {
+						return nil, err
+					}
+					rows = append(rows, allocated...)
+				}
+				tokens, err := c.AI.Tokens(ctx, org, tier, card.Spec.Currency, at)
+				if err != nil {
+					return nil, err
+				}
+				rows = append(rows, tokens...)
+			}
 			pods, err := c.list(ctx, "", "v1", "pods", ns)
 			if err != nil {
 				return nil, err

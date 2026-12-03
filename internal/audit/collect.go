@@ -197,7 +197,7 @@ func ValidateCredentials(credentials []Credential) error {
 	}
 	seen := map[string]bool{}
 	for _, c := range credentials {
-		if len(c.Token) < 32 || c.Source == "" || (c.Path != "/kubernetes" && c.Path != "/openchoreo") || seen[c.Token] {
+		if len(c.Token) < 32 || c.Source == "" || (c.Path != "/kubernetes" && c.Path != "/openchoreo" && c.Path != "/cozyai") || seen[c.Token] {
 			return fmt.Errorf("invalid or duplicate source credential")
 		}
 		seen[c.Token] = true
@@ -274,6 +274,12 @@ func (r Receiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			}
 			actor, _ := e.User["username"].(string)
 			events = append(events, Event{ID: Digest([]string{source, e.AuditID, e.Stage}), Source: source, Time: e.Time, Action: e.Verb, Actor: actor, Resource: fmt.Sprint(e.Object["resource"], "/", e.Object["namespace"], "/", e.Object["name"]), Details: map[string]any{"auditID": e.AuditID, "stage": e.Stage, "user": e.User, "impersonatedUser": e.Impersonated, "objectRef": e.Object, "responseStatus": e.Response, "annotations": e.Annotations}})
+		}
+	case "/cozyai":
+		events, err = CozyAIRecords(source, b)
+		if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
 		}
 	case "/openchoreo":
 		e, ok := OpenChoreoRecord(source, b)

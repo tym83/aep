@@ -8,6 +8,11 @@ kind: ClusterRole
 metadata:
   name: {{ .Release.Namespace }}-{{ .Release.Name }}
 rules:
+  {{- if .Values.aiMeterURL }}
+  - apiGroups: [ai.aenix.io]
+    resources: [gpuclasses]
+    verbs: [get, list]
+  {{- end }}
   - apiGroups: [aep.aenix.io]
     resources: [ratecards, organizations]
     verbs: [get, list, watch]

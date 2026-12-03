@@ -7,6 +7,9 @@ Licensed under Apache-2.0.
 
 The stage 1 operator provisions organization tenants, application clusters, data
 planes, bridges and access on an existing Cozystack/OpenChoreo installation.
+See the [AI platform integration guide](docs/ai-platform.md) ([Russian](docs/ai-platform.ru.md))
+for enterprise AI capabilities, configuration and outstanding upstream dependencies.
+
 See [the operator guide](docs/operator.md) for installation, flags, prerequisites
 and the explicit limitations of this stage.
 To run the platform from a Git repository with Flux, see the

@@ -61,7 +61,7 @@ func (RecordOnlyGranter) Grant(context.Context, *api.ChangeRequest) (bool, error
 
 func Implemented(op api.ChangeOperation) bool {
 	switch op {
-	case api.OperationClusterAttach, api.OperationClusterDetach, api.OperationPromote, api.OperationRollback, api.OperationResourceUpdate, api.OperationDecommission, api.OperationBreakglass:
+	case api.OperationContentLogAccess, api.OperationGuardrailChange, api.OperationModelRetire, api.OperationCredentialRotate, api.OperationAPIKeyIssue, api.OperationAIBudgetChange, api.OperationModelPromote, api.OperationModelRollback, api.OperationModelApprove, api.OperationAPIKeyRevoke, api.OperationClusterAttach, api.OperationClusterDetach, api.OperationPromote, api.OperationRollback, api.OperationResourceUpdate, api.OperationDecommission, api.OperationBreakglass:
 		return true
 	}
 	return false
@@ -69,6 +69,24 @@ func Implemented(op api.ChangeOperation) bool {
 
 func HandlerFor(op api.ChangeOperation, g Granter) Handler {
 	switch op {
+	case api.OperationContentLogAccess:
+		return contentAccessHandler{}
+	case api.OperationGuardrailChange:
+		return guardrailHandler{}
+	case api.OperationModelRetire:
+		return modelRetireHandler{}
+	case api.OperationCredentialRotate:
+		return aiKeyRotateHandler{}
+	case api.OperationAPIKeyIssue:
+		return aiKeyIssueHandler{}
+	case api.OperationAIBudgetChange:
+		return aiBudgetHandler{}
+	case api.OperationModelPromote, api.OperationModelRollback:
+		return modelRevisionHandler{}
+	case api.OperationModelApprove:
+		return modelApproveHandler{}
+	case api.OperationAPIKeyRevoke:
+		return aiKeyRevokeHandler{}
 	case api.OperationPromote, api.OperationRollback:
 		return releaseHandler{}
 	case api.OperationResourceUpdate:

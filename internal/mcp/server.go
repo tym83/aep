@@ -84,7 +84,7 @@ func New(c dynamic.Interface, v authn.Verifier, cfg Config) (*Server, error) {
 }
 func (s *Server) Handler() http.Handler {
 	server := sdk.NewServer(&sdk.Implementation{Name: "cozystack-mcp", Version: "0.1.0"}, nil)
-	for _, name := range []string{"infra_changes", "managed_service_state", "cluster_health", "quota_and_denials"} {
+	for _, name := range []string{"infra_changes", "managed_service_state", "cluster_health", "quota_and_denials", "ai_usage", "model_status"} {
 		sdk.AddTool(server, &sdk.Tool{Name: name, Description: descriptions[name], Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}}, func(ctx context.Context, _ *sdk.CallToolRequest, a Args) (*sdk.CallToolResult, Evidence, error) {
 			out, err := s.query(ctx, name, a)
 			return nil, out, err
@@ -124,6 +124,8 @@ func (s *Server) Handler() http.Handler {
 }
 
 var descriptions = map[string]string{
+	"ai_usage":              "Read tier AI usage policy status and monthly budget; no key material.",
+	"model_status":          "Read model lifecycle status in an organization tier; service optionally selects an exact model name.",
 	"infra_changes":         "Infrastructure release history and events, newest first. since/until are RFC3339; default last 24 hours. Historical specs are not stored in HelmRelease status.",
 	"managed_service_state": "Service evidence; service is tier/kind/name, e.g. nonprod/Postgres/orders. Name is an exact application name or an OpenChoreo resource name; matches include project/environment. Includes conditions, bridge references, backups and optional PVC usage.",
 	"cluster_health":        "Tenant control plane, VM and node-group conditions and quotas. tier is required. Physical host data is never exposed.",

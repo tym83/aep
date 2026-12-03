@@ -16,6 +16,7 @@ const (
 	GroupPlatformTeam   = "aep-platform-team"
 	GroupSecurity       = "aep-security"
 	GroupSecurityOnCall = "aep-security-oncall"
+	RoleAuditor         = "auditor"
 	RoleApprover        = "approver"
 	RolePlatform        = "platform"
 	RoleSecurity        = "security"
@@ -92,7 +93,7 @@ func HasGroup(groups []string, want string) bool {
 // IsServiceAccount reports whether the identity is a service account, which
 // can never decide a change: decisions require a human's own token.
 func IsServiceAccount(user string) bool {
-	return user == "" || strings.HasPrefix(user, "service-account-")
+	return user == "" || strings.HasPrefix(user, "service-account-") || strings.HasPrefix(user, "system:serviceaccount:")
 }
 
 // DecisionRequirement classifies which role may decide a change.
@@ -108,9 +109,29 @@ const (
 	// RequireSecurityOnCall: emergency and breakglass changes are confirmed
 	// by a second person from the security on-call group.
 	RequireSecurityOnCall
+	RequireAIConditionalSecurity
+	RequirePlatform
+	RequireOrgAndPlatform
+	RequireSecurity
+	RequireAuditorAndSecurity
 )
 
 func RequirementFor(spec api.ChangeRequestSpec) DecisionRequirement {
+	if spec.Operation == api.OperationGuardrailChange {
+		return RequireSecurity
+	}
+	if spec.Operation == api.OperationContentLogAccess {
+		return RequireAuditorAndSecurity
+	}
+	if spec.Operation == api.OperationModelRetire {
+		return RequireOrgAndPlatform
+	}
+	if spec.Operation == api.OperationAIBudgetChange {
+		return RequirePlatform
+	}
+	if spec.Operation == api.OperationModelPromote {
+		return RequireAIConditionalSecurity
+	}
 	if spec.Model == api.ModelEmergency || spec.Operation == api.OperationBreakglass {
 		return RequireSecurityOnCall
 	}
@@ -130,6 +151,9 @@ func RequirementFor(spec api.ChangeRequestSpec) DecisionRequirement {
 // EligibleRole returns the role a decider with these groups acts under for
 // this change, or false when the groups grant no decision right.
 func EligibleRole(spec api.ChangeRequestSpec, groups []string) (string, bool) {
+	if spec.Operation == api.OperationModelPromote && HasGroup(groups, GroupSecurity) {
+		return RoleSecurity, true
+	}
 	if spec.Operation == api.OperationClusterAttach || spec.Operation == api.OperationClusterDetach {
 		if HasGroup(groups, GroupPlatformTeam) {
 			return RolePlatform, true
@@ -140,6 +164,25 @@ func EligibleRole(spec api.ChangeRequestSpec, groups []string) (string, bool) {
 		return "", false
 	}
 	switch RequirementFor(spec) {
+	case RequireSecurity, RequireAuditorAndSecurity:
+		if HasGroup(groups, GroupSecurity) {
+			return RoleSecurity, true
+		}
+		if RequirementFor(spec) == RequireAuditorAndSecurity && HasGroup(groups, "aep-"+spec.Organization+"-auditor") {
+			return RoleAuditor, true
+		}
+	case RequireOrgAndPlatform:
+		if HasGroup(groups, GroupPlatformTeam) {
+			return RolePlatform, true
+		}
+		if HasGroup(groups, GroupApprover(spec.Organization)) {
+			return RoleApprover, true
+		}
+
+	case RequirePlatform:
+		if HasGroup(groups, GroupPlatformTeam) {
+			return RolePlatform, true
+		}
 	case RequireSecurityOnCall:
 		if HasGroup(groups, GroupSecurityOnCall) {
 			return RoleSecurityOnCall, true
@@ -172,6 +215,15 @@ func ValidateRequester(spec api.ChangeRequestSpec) error {
 // account, and only groups matching the required role. The earliest eligible
 // decision wins so a race between approvers resolves deterministically.
 func EvaluateApprovals(spec api.ChangeRequestSpec, approvals []api.ChangeApproval) (api.ChangePhase, string, string) {
+	if spec.Operation == api.OperationGuardrailChange || spec.Operation == api.OperationContentLogAccess {
+		return evaluateAIPolicyApprovals(spec, approvals)
+	}
+	if spec.Operation == api.OperationModelRetire {
+		return evaluateRetirementApprovals(spec, approvals)
+	}
+	if spec.Operation == api.OperationModelPromote {
+		return EvaluateAIPromotionApprovals(spec, approvals, true)
+	}
 	if spec.Operation == api.OperationClusterAttach || spec.Operation == api.OperationClusterDetach {
 		return EvaluateFleetApprovals(spec, approvals)
 	}

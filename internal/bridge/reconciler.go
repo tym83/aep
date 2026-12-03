@@ -56,6 +56,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	if e != nil {
 		return r.report(ctx, c, "ParameterNotAllowed", e.Error())
 	}
+	if c.Spec.Kind == policy.LLMKind {
+		return r.reconcileLLM(ctx, c, desired)
+	}
 	m := kinds.Table[c.Spec.Kind]
 	if m.AppCluster {
 		return r.reconcileKafka(ctx, c, desired)
@@ -71,14 +74,14 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		return r.report(ctx, c, "NameConflict", "Application belongs to a different claim UID")
 	}
 	immutable := map[string]any{}
-	for _, key := range []string{"version", "users", "databases"} {
+	for _, key := range []string{"version", "users", "databases", "locking"} {
 		if value, ok := desired[key]; ok {
 			immutable[key] = value
 		}
 	}
 	immutableHash := policy.Hash(immutable)
 	if exists && app.GetAnnotations()[Domain+"immutable-spec-hash"] != "" && app.GetAnnotations()[Domain+"immutable-spec-hash"] != immutableHash {
-		return r.report(ctx, c, "ParameterNotAllowed", "version, users and databases are immutable; create a new resource or use an approved platform operation")
+		return r.report(ctx, c, "ParameterNotAllowed", "version, users, databases and locking are immutable; create a new resource or use an approved platform operation")
 	}
 	if exists && app.GetAnnotations()[Domain+"paused"] == "true" {
 		return r.report(ctx, c, "Paused", "Application reconciliation is paused")
@@ -228,6 +231,9 @@ func (r *Reconciler) save(ctx context.Context, c *api.ServiceClaim) (ctrl.Result
 func (r *Reconciler) finalize(ctx context.Context, c *api.ServiceClaim) (ctrl.Result, error) {
 	if !controllerutil.ContainsFinalizer(c, Finalizer) {
 		return ctrl.Result{}, nil
+	}
+	if c.Spec.Kind == policy.LLMKind {
+		return r.finalizeLLM(ctx, c)
 	}
 	kind, name := c.Spec.Kind, policy.Name(r.ClusterID, c.Namespace, c.Name, c.Spec.Resource.Name)
 	if kinds.Table[kind].AppCluster {

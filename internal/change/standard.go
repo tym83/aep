@@ -11,6 +11,26 @@ import (
 // The second return value explains the decision for the audit trail.
 func StandardEligible(spec api.ChangeRequestSpec, history []api.ChangeRequest, cfg policy.Config) (bool, string) {
 	switch spec.Operation {
+	case api.OperationAIBudgetChange:
+		return standardAIBudget(spec, cfg)
+	case api.OperationModelRollback:
+		d, err := DesiredMap(spec)
+		if err != nil {
+			return false, err.Error()
+		}
+		for _, previous := range history {
+			if previous.Status.Phase != api.PhaseApplied || previous.Status.TargetKey != TargetKey(spec) || previous.Spec.Organization != spec.Organization || (previous.Spec.Operation != api.OperationModelPromote && previous.Spec.Operation != api.OperationModelRollback) {
+				continue
+			}
+			old, err := DesiredMap(previous.Spec)
+			if err == nil && d["revision"] != "" && d["digest"] != "" && old["revision"] == d["revision"] && old["digest"] == d["digest"] {
+				return true, "rollback to the exact revision and digest applied by " + previous.Name
+			}
+		}
+		return false, "revision and digest were never applied to this production target"
+
+	case api.OperationAPIKeyRevoke:
+		return true, "AI key revocation reduces access"
 	case api.OperationCredentialRotate:
 		return true, "credential rotation is a pre-approved standard change"
 	case api.OperationRollback:

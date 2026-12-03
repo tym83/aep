@@ -6,6 +6,20 @@ on:
 permissions:
   contents: read
 jobs:
+  ai-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: tym83/cozyai
+          ref: 360880b81ed7baae9501e12f043d232fab19c95e
+          path: upstream/cozyai
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Verify AEP content approvals with the pinned cozyai authorizer
+        run: sh tests/contracts/cozyai-content.sh "$GITHUB_WORKSPACE/upstream/cozyai"
   test:
     runs-on: ubuntu-latest
     steps:
