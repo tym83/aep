@@ -450,3 +450,15 @@ func TestProjectCleanupCannotCascadePastFailedProductionDecommission(t *testing.
 		t.Fatal("project deletion bypassed production approval")
 	}
 }
+
+// ConfigMap keys such as view.json and status.json contain dots; field paths
+// split on dots and would never find them.
+func TestDataKeyWithDots(t *testing.T) {
+	cm := map[string]any{"data": map[string]any{"view.json": `{"ok":true}`, "token": "x"}}
+	if str(cm, "data.view.json") != "" {
+		t.Fatal("field paths are not expected to address dotted keys")
+	}
+	if dataKey(cm, "view.json") != `{"ok":true}` || dataKey(cm, "token") != "x" || dataKey(map[string]any{}, "token") != "" {
+		t.Fatal("dataKey must read data keys verbatim")
+	}
+}

@@ -249,6 +249,14 @@ func field(v map[string]any, path string) any {
 	return cur
 }
 func str(v map[string]any, path string) string { x, _ := field(v, path).(string); return x }
+
+// dataKey reads one key of a ConfigMap or Secret data map. Keys such as
+// view.json contain dots, so they cannot go through field paths.
+func dataKey(v map[string]any, key string) string {
+	data, _ := v["data"].(map[string]any)
+	x, _ := data[key].(string)
+	return x
+}
 func (s *suite) wait(label string, check func() bool) {
 	s.t.Helper()
 	deadline := time.Now().Add(time.Duration(s.c.TimeoutSeconds) * time.Second)

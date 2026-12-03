@@ -573,7 +573,7 @@ func (j *siemJourney) status() audit.OrgStatus {
 	var st audit.OrgStatus
 	cm, err := j.d.Resource(configMapsGVR).Namespace(j.fwd).Get(context.Background(), audit.OrgStatusName(j.org), metav1.GetOptions{})
 	if err == nil {
-		_ = json.Unmarshal([]byte(str(cm.Object, "data."+audit.StatusKey)), &st)
+		_ = json.Unmarshal([]byte(dataKey(cm.Object, audit.StatusKey)), &st)
 	}
 	return st
 }
