@@ -157,7 +157,7 @@ func (s *suite) isolation() {
 	// identity. Explicitly disable an inherited insecure-skip-tls-verify flag.
 	cmd := exec.CommandContext(ctx, "kubectl", "--kubeconfig", a.TierKubeconfig, "--server", view.Clusters[0].Cluster.Server, "--certificate-authority", caPath, "--insecure-skip-tls-verify=false", "--request-timeout=30s", "get", "namespaces", "--field-selector=metadata.name=tenant-"+b.Name+"-nonprod", "-o", "json")
 	out, err := cmd.CombinedOutput()
-	if err == nil || (!strings.Contains(string(out), "Forbidden") && !strings.Contains(string(out), "Unauthorized")) {
+	if err == nil || !kubernetesDenial(string(out)) {
 		s.t.Fatal("expected explicit Kubernetes authentication/authorization denial, not a transport failure")
 	}
 	s.t.Log(fmt.Sprintf("network and management credential isolation checked for run %s", s.run))
@@ -196,4 +196,15 @@ func isolationCommand(command []string, args ...string) (string, error) {
 		return "", fmt.Errorf("command failed: %T", err)
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// kubectl words a 401 differently depending on where the request fails, for
+// example "provide credentials" when the API server is reached in-cluster.
+func kubernetesDenial(out string) bool {
+	for _, marker := range []string{"Forbidden", "Unauthorized", "must be logged in", "provide credentials"} {
+		if strings.Contains(out, marker) {
+			return true
+		}
+	}
+	return false
 }
