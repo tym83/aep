@@ -138,3 +138,16 @@ organizations:
 #   organizations: [acme, globex]
 #   namespaces:                   # optional per-organization overrides
 #     acme: itsm-acme
+
+# Per-organization SIEM delivery journey (TestAuditSIEM). It runs whenever
+# managementKubeconfig is set: it deploys a TLS syslog (CEF) receiver and an
+# Elasticsearch-compatible bulk receiver in a namespace of its own, points the
+# organization's spec.audit at them, checks arrival within five minutes and the
+# CEF and ECS shapes, stops the syslog receiver and checks that the other
+# destination keeps advancing without duplicates, then restores spec.audit and
+# removes everything it created.
+# audit:
+#   disabled: false
+#   organization: organization-a           # default the first organization
+#   forwarderNamespace: aep-system         # default aep-system
+#   receiverImage: docker.io/library/python:3.12-alpine

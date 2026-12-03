@@ -62,6 +62,8 @@ type config struct {
 	ITSM    *itsmConfig
 	GitOps  *gitopsConfig
 	Secrets *secretsConfig
+	// Runs whenever managementKubeconfig is set unless audit.disabled.
+	Audit *auditConfig
 }
 type action struct {
 	Endpoint, Path, Method, Fixture string
