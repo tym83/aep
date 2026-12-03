@@ -60,6 +60,7 @@ type config struct {
 	TimeoutSeconds int
 	// Optional journeys; each runs only when its section is present.
 	ITSM       *itsmConfig
+	Alerting   *alertingConfig
 	GitOps     *gitopsConfig
 	Secrets    *secretsConfig
 	Compliance *complianceConfig

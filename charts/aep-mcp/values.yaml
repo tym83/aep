@@ -82,6 +82,14 @@ alertRouter:
   observerNamespace: openchoreo-observability-plane
   observerLabels:
     app.kubernetes.io/name: observer
+  # Organizations with spec.alerting get their alerts through their alert
+  # notifier (docs/alerting.md), which pages and then forwards to RCA. The
+  # router authenticates with a projected token of this audience; the
+  # operator trusts it with alerting.trustAlertRouter.
+  notifier:
+    enabled: false
+    urlTemplate: http://alert-notifier.aep-{org}.svc:8080
+    audience: aep-alert-notifier
   resources:
     requests: {cpu: 50m, memory: 64Mi}
     limits: {memory: 256Mi}

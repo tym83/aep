@@ -83,6 +83,16 @@ type Options struct {
 	// ITSMAEPAudience, when set, is added to the access tokens of the
 	// aep-itsm-<org> clients: the change service's oidc.audience.
 	ITSMAEPAudience string
+	// AlertingChartName, AlertingChartVersion and AlertingChartSource*
+	// select the aep-alert-notifier chart of spec.alerting.
+	AlertingChartName, AlertingChartVersion                                        string
+	AlertingChartSourceKind, AlertingChartSourceName, AlertingChartSourceNamespace string
+	// AlertingReadAPIServiceAccount (namespace/name) may read each
+	// notifier's read model.
+	AlertingReadAPIServiceAccount string
+	// AlertingTrustedServiceAccounts may post to every notifier with a
+	// projected token (the platform alert router).
+	AlertingTrustedServiceAccounts []string
 }
 type Reconciler struct {
 	client.Client
@@ -121,9 +131,10 @@ type session struct {
 	// complianceMessage and complianceOKReason are the
 	// ComplianceScanningReady message and reason after a successful step.
 	complianceMessage, complianceOKReason string
+	alertingState                         alertingState
 }
 
-var conditionTypes = []string{"TenantsReady", ComponentAccessCondition, "ClustersReady", "NetworkPathsReady", "DataPlanesConnected", "PoliciesReady", "OpenChoreoNamespaceReady", "BridgesReady", AICondition, "AccessReady", KeycloakClientsCondition, "SecretStoreReady", "VCSReady", GitOpsCondition, ProjectBindingsCondition, "ArgoCDReady", ITSMCondition, SREAgentCondition, ComplianceCondition}
+var conditionTypes = []string{"TenantsReady", ComponentAccessCondition, "ClustersReady", "NetworkPathsReady", "DataPlanesConnected", "PoliciesReady", "OpenChoreoNamespaceReady", "BridgesReady", AICondition, "AccessReady", KeycloakClientsCondition, "SecretStoreReady", "VCSReady", GitOpsCondition, ProjectBindingsCondition, "ArgoCDReady", ITSMCondition, SREAgentCondition, AlertingCondition, AlertDeliveryCondition, ComplianceCondition}
 
 func retryLimiter() workqueue.TypedRateLimiter[ctrl.Request] {
 	return workqueue.NewTypedItemExponentialFailureRateLimiter[ctrl.Request](5*time.Millisecond, 2*time.Minute)
@@ -228,6 +239,9 @@ func (s *session) steps() []reconcileStep {
 		// with the client written by the Keycloak step.
 		{name: SREAgentCondition, run: s.sreAgent, message: s.sreAgentStepMessage, okReason: s.sreAgentStepReason, reason: sreAgentReason},
 		{name: ITSMCondition, run: s.itsm, message: s.itsmStepMessage, okReason: s.itsmStepReason, reason: itsmReason},
+		// Paging never waits for the SRE agent; RCA is an optional consumer.
+		{name: AlertingCondition, run: s.alerting, message: s.alertingStepMessage, okReason: s.alertingStepReason, reason: alertingReason},
+		{name: AlertDeliveryCondition, run: s.alertDelivery, message: s.alertDeliveryStepMessage, okReason: s.alertDeliveryStepReason, reason: alertingReason},
 		// Scanners depend on the baseline bundle that admits their namespace.
 		{name: ComplianceCondition, run: s.complianceScanning, message: s.complianceStepMessage, okReason: s.complianceStepReason, reason: complianceReason},
 	}
@@ -308,7 +322,7 @@ func organizationStepPolicy(o *api.Organization, steps []reconcileStep) []reconc
 			// Repository content is the developers'; a failing revision
 			// does not hold the Organization.
 			out[i].nonBlocking = true
-		case ITSMCondition, SREAgentCondition, ComplianceCondition:
+		case ITSMCondition, SREAgentCondition, AlertingCondition, AlertDeliveryCondition, ComplianceCondition:
 			// Like the organization repository, the bridge is one
 			// integration: an install in progress or a failing release does
 			// not hold the Organization.

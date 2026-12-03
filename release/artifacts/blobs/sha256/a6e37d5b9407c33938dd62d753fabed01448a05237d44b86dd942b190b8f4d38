@@ -1,0 +1,1 @@
+{"apiVersion":"v2","appVersion":"0.1.0","description":"Organization-scoped alert delivery to PagerDuty and Jira Service Management","name":"aep-alert-notifier","type":"application","version":"0.1.0"}

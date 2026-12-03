@@ -42,6 +42,8 @@ type Server struct {
 	openChoreoURL        string
 	openChoreo           *http.Client
 	openChoreoHost       string
+	// alertingNamespaceTemplate names an organization's notifier namespace.
+	alertingNamespaceTemplate string
 }
 
 func New(c client.Reader, apps dynamic.Interface, verifier authn.Verifier, orgNamespaceTemplate, consoleURLTemplate string, options ...func(*Server)) (*Server, error) {
@@ -67,6 +69,8 @@ func New(c client.Reader, apps dynamic.Interface, verifier authn.Verifier, orgNa
 	s.mux.HandleFunc("GET /v1/organizations/{org}/compliance", s.withAuth(s.compliance))
 	s.mux.HandleFunc("GET /v1/organizations/{org}/compliance/findings", s.withAuth(s.complianceFindings))
 	s.mux.HandleFunc("GET /v1/organizations/{org}/compliance/runs/{id}", s.withAuth(s.complianceRun))
+	// Every member may see the organization's incidents and paging health.
+	s.mux.HandleFunc("GET /v1/organizations/{org}/alerts", s.withAuth(s.organization(s.alerts, nil)))
 	// Any member may ask; logs:view for the environment decides.
 	s.mux.HandleFunc("GET /v1/organizations/{org}/projects/{project}/components/{component}/environments/{environment}/logs", s.withAuth(s.organization(s.logs, nil)))
 	return s, nil

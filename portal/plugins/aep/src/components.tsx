@@ -32,7 +32,7 @@ import {
   serviceState,
 } from './api';
 
-function useSession() {
+export function useSession() {
   const api = useApi(aepApiRef);
   const [session, setSession] = useState<Session>();
   const [org, setOrg] = useState('');
@@ -48,7 +48,7 @@ function useSession() {
   }, [api]);
   return { session, org, setOrg, error };
 }
-function OrgSelect({
+export function OrgSelect({
   session,
   org,
   onChange,
@@ -72,7 +72,7 @@ function OrgSelect({
     </TextField>
   );
 }
-function ErrorMessage({ error }: { error: string }) {
+export function ErrorMessage({ error }: { error: string }) {
   return error ? (
     <Typography role="alert" color="error">
       {error}

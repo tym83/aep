@@ -19,7 +19,7 @@ export function createRouter(options: {
     const read =
       req.method === 'GET' &&
       (/^\/v1\/me$/.test(req.path) ||
-        /^\/v1\/organizations\/[a-z0-9-]+\/(services|changes|compliance|compliance\/findings|costs)$/.test(
+        /^\/v1\/organizations\/[a-z0-9-]+\/(services|changes|compliance|compliance\/findings|costs|alerts)$/.test(
           req.path,
         ) ||
         /^\/v1\/organizations\/[a-z0-9-]+\/compliance\/runs\/[a-z0-9-]+$/.test(
@@ -80,6 +80,8 @@ export function createRouter(options: {
             ? `?tier=${aiTier}`
             : req.path.endsWith('/costs')
             ? allowedQuery(req.query, ['from', 'to', 'groupBy'])
+            : req.path.endsWith('/alerts')
+            ? alertsQuery(req.query)
             : req.path.endsWith('/compliance/findings')
             ? allowedQuery(req.query, [
                 'tier',
@@ -138,6 +140,13 @@ export function createRouter(options: {
     }
   });
   return router;
+}
+
+// Only the status filter reaches the read API.
+function alertsQuery(query: express.Request['query']) {
+  return query.status === 'firing' || query.status === 'resolved'
+    ? `?status=${query.status}`
+    : '';
 }
 
 // Forwards only the named string parameters of a read endpoint.

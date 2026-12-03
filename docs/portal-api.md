@@ -127,6 +127,15 @@ exposing credentials in application configuration. No Secret resources are read.
 No pagination in this minimal contract; the service must return the complete
 organization result. Large installations should extend both sides together.
 
+### GET /v1/organizations/{org}/alerts
+
+Returns the organization's on-call delivery state for every member: the
+`AlertingReady` and `AlertDeliveryHealthy` conditions, the health of each
+destination and the 200 most recent incidents. `?status=firing|resolved`
+filters incidents. A read model older than three minutes is `stale: true` and
+every destination is `unknown`. The portal shows it at `/aep/alerts`; see
+[on-call alert delivery](alerting.md).
+
 ### GET /v1/organizations/{org}/compliance
 
 Requires developer, platform, admin or auditor of that organization. Approver

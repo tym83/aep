@@ -238,6 +238,10 @@ for future accounting integrations, not billing implementation.
 13. With `spec.itsm`, run the organization's ITSM bridge: its namespace and a
     Flux HelmRelease of the `aep-itsm-bridge` chart (`ITSMBridgeReady`, see
     [ITSM bridge](#itsm-bridge)).
+14. With `spec.alerting`, run the organization's alert notifier in `aep-<org>`:
+    its ingest Secret and a Flux HelmRelease of the `aep-alert-notifier` chart
+    (`AlertingReady`), and report delivery health from its read model
+    (`AlertDeliveryHealthy`, see [on-call alert delivery](alerting.md)).
 
 The conditions carry observedGeneration; errors return through the
 controller workqueue's exponential backoff. Successful organizations poll every

@@ -72,6 +72,12 @@ never read through Kubernetes API permissions. Configure `alertRouter.agentUrlTe
 `observerNamespace` and `observerLabels` for the trusted sender/proxy.
 Its HTTPS service is `<release>-alert-router.aep-system.svc:8080`; pod label
 `app.kubernetes.io/name=alert-router` matches the agent chart's NetworkPolicy.
+With `alertRouter.notifier.enabled`, alerts of organizations that set
+`spec.alerting` go to their alert notifier
+(`alertRouter.notifier.urlTemplate`, default
+`http://alert-notifier.aep-{org}.svc:8080`) with a projected ServiceAccount
+token instead of the SRE agent; the notifier pages on-call and forwards to RCA
+when `spec.alerting.rca.enabled` is set. See [on-call alert delivery](alerting.md).
 
 Both images (`ghcr.io/tym83/aep-cozystack-mcp`, `ghcr.io/tym83/aep-alert-router`)
 follow `global.aepVersion` and `global.aepDigests`, with `image` and
