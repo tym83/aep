@@ -42,6 +42,9 @@ func TestPollerForwardsCABDecisionsOnce(t *testing.T) {
 		if err := p.Once(context.Background()); err != nil {
 			t.Fatal(err)
 		}
+		if err := p.ApprovalsOnce(context.Background()); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if len(notes) != 1 || notes[0].Change != "chg-1" || notes[0].Decision != "approve" || notes[0].ApproverID != "cab1" || notes[0].ExternalID != "appr1" {
 		t.Fatalf("notes %+v", notes)

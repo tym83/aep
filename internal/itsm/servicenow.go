@@ -14,6 +14,15 @@ import (
 	api "github.com/tym83/aep/api/v1alpha1"
 )
 
+// TransitionWait is a successful mirror awaiting a vendor workflow gate.
+// It must not consume the transport failure counter or bypass CAB approval.
+type TransitionWait struct {
+	State, Target string
+	Terminal      bool
+}
+
+func (w *TransitionWait) Error() string { return "waiting for allowed ServiceNow transition" }
+
 type ServiceNow struct {
 	HTTP             HTTP
 	StandardTemplate string
@@ -239,7 +248,7 @@ func (s *ServiceNow) change(ctx context.Context, e Event, c Change, ref string) 
 			}
 		}
 		if selected == "" {
-			return ref, errors.New("waiting for allowed ServiceNow transition")
+			return ref, &TransitionWait{State: label, Target: target, Terminal: cr.Status.Phase.Terminal()}
 		}
 		// The Change Management API accepts state names, unlike the Table API.
 		update := map[string]any{"state": strings.ToLower(next.Result.Labels[selected])}

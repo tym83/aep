@@ -131,3 +131,10 @@ organizations:
 #     models: <installed cozyai Model spec>
 #     endpoints: <installed cozyai InferenceEndpoint spec>
 #     keys: <installed cozyai APIKey spec with a test workload Secret target>
+
+# Optional operator-managed ITSM bridge acceptance journey.
+# Verifies readiness, credential keys and persisted vendor delivery evidence.
+# itsm:
+#   organizations: [acme, globex]
+#   namespaces:                   # optional per-organization overrides
+#     acme: itsm-acme
