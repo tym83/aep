@@ -26,6 +26,8 @@ func TestAIKeyIssue(t *testing.T) {
 	cr := issueRequest()
 	desired, _ := DesiredMap(cr.Spec)
 	desired["expiresAt"] = "2099-01-01T03:00:00+03:00"
+	desired["limits"] = map[string]any{"requestsPerMinute": int64(60), "tokensPerMinute": int64(9223372036854775807), "maxConcurrency": int64(2)}
+	desired["allowedCIDRs"] = []string{"192.0.2.0/24", "2001:db8::/32"}
 	cr.Spec.Desired.Raw, _ = json.Marshal(desired)
 	scheme := runtime.NewScheme()
 	_ = api.AddToScheme(scheme)
@@ -54,6 +56,14 @@ func TestAIKeyIssue(t *testing.T) {
 	spec := key.Object["spec"].(map[string]any)
 	if spec["expiresAt"] != "2099-01-01T00:00:00Z" {
 		t.Fatal("expiry was dropped or not normalized", spec)
+	}
+	limits := spec["limits"].(map[string]any)
+	if limits["tokensPerMinute"] != int64(9223372036854775807) || limits["requestsPerMinute"] != int64(60) || limits["maxConcurrency"] != int64(2) {
+		t.Fatal("limits changed", limits)
+	}
+	cidrs := spec["allowedCIDRs"].([]any)
+	if len(cidrs) != 2 || cidrs[0] != "192.0.2.0/24" || cidrs[1] != "2001:db8::/32" {
+		t.Fatal("CIDRs changed", cidrs)
 	}
 	target := spec["secretTarget"].(map[string]any)
 	if target["cluster"] != "workload" || target["namespace"] != "dp-payments" || target["key"] != "api_key" || key.GetAnnotations()["ai.aenix.io/managed-by"] != "gitops" {
@@ -140,5 +150,25 @@ func TestAIKeyIssueExpiresDuringApproval(t *testing.T) {
 	key := aiObject(cr, "APIKey", cr.Spec.Target.Name)
 	if err := c.Get(ctx, client.ObjectKeyFromObject(key), key); err == nil {
 		t.Fatal("expired key created")
+	}
+}
+
+func TestAIKeyRestrictionsValidation(t *testing.T) {
+	for _, extra := range []string{
+		`"limits":null`, `"limits":[]`, `"limits":{"requestsPerMinute":0}`,
+		`"limits":{"tokensPerMinute":-1}`, `"limits":{"maxConcurrency":1.5}`,
+		`"limits":{"maxConcurrency":2147483648}`, `"limits":{"tokensPerMinute":9223372036854775808}`,
+		`"limits":{"unknown":1}`, `"limits":{"tokensPerMinute":"100"}`, `"limits":{"tokensPerMinute":null}`,
+		`"allowedCIDRs":null`, `"allowedCIDRs":"192.0.2.0/24"`, `"allowedCIDRs":["invalid"]`,
+		`"allowedCIDRs":["192.0.2.1/24","192.0.2.0/24"]`, `"allowedCIDRs":["2001:db8::/129"]`,
+	} {
+		t.Run(extra, func(t *testing.T) {
+			cr := issueRequest()
+			raw := cr.Spec.Desired.Raw
+			cr.Spec.Desired = rawJSON(string(raw[:len(raw)-1]) + "," + extra + "}")
+			if err := ValidateSpec(cr.Spec, testNow); err == nil {
+				t.Fatal("accepted invalid restrictions")
+			}
+		})
 	}
 }

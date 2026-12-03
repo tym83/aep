@@ -269,3 +269,25 @@ func TestAIGitOpsKeyExpiry(t *testing.T) {
 		t.Fatalf("expiry change bypassed review: %v %v %v", planned, skipped, err)
 	}
 }
+
+func TestAIGitOpsKeyRestrictions(t *testing.T) {
+	document := aiKeyDeclaration + "  limits: {requestsPerMinute: 60, tokensPerMinute: 9223372036854775807, maxConcurrency: 2}\n  allowedCIDRs: [192.0.2.0/24, '2001:db8::/32']\n"
+	planned, skipped, err := Plan(testOrg(), []FileVersions{{Path: "production/ai/key.yaml", Head: []byte(document), Merged: []byte(document)}})
+	if err != nil || len(planned) != 1 || len(skipped) != 0 {
+		t.Fatalf("%v %v %v", planned, skipped, err)
+	}
+	if !strings.Contains(string(planned[0].Spec.Desired.Raw), "9223372036854775807") || !strings.Contains(string(planned[0].Spec.Desired.Raw), "2001:db8::/32") {
+		t.Fatal("restrictions lost", string(planned[0].Spec.Desired.Raw))
+	}
+	spec := planned[0].Spec
+	spec.Requester = "developer"
+	spec.Justification = "Reviewed restriction declaration"
+	if err := change.ValidateSpec(spec, testNow); err != nil {
+		t.Fatal(err)
+	}
+	merged := strings.ReplaceAll(document, "192.0.2.0/24", "0.0.0.0/0")
+	planned, skipped, err = Plan(testOrg(), []FileVersions{{Path: "production/ai/key.yaml", Head: []byte(document), Merged: []byte(merged)}})
+	if err != nil || len(planned) != 0 || len(skipped) != 1 {
+		t.Fatalf("restriction change bypassed review: %v %v %v", planned, skipped, err)
+	}
+}

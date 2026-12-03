@@ -355,3 +355,11 @@ with whole-second precision. The handler preserves the deadline, normalizes it
 to UTC, and checks it again before issuance. A deadline that passes while the
 request waits for approval prevents key creation; it never becomes an unlimited
 key. The reviewed Git declaration includes this deadline in merge comparison.
+
+APIKey issuance also preserves optional `limits` (`requestsPerMinute`,
+`tokensPerMinute`, `maxConcurrency`) and `allowedCIDRs` from production GitOps
+or the ChangeRequest desired payload. Limits must be positive integers within
+the cozyai API's int32/int64 ranges; token limits are decoded without floating
+point conversion. CIDRs support IPv4 and IPv6, with at most 64 distinct networks.
+Malformed restrictions are rejected rather than dropped. An empty CIDR list
+means any source address, matching cozyai; omitted limits use tenant defaults.

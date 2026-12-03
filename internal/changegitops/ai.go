@@ -170,6 +170,8 @@ func planAI(org string, h Entry) (Planned, error) {
 			Component     string                                         `json:"component"`
 			AISystem      string                                         `json:"aisystem,omitempty"`
 			ExpiresAt     string                                         `json:"expiresAt,omitempty"`
+			Limits        json.RawMessage                                `json:"limits,omitempty"`
+			AllowedCIDRs  json.RawMessage                                `json:"allowedCIDRs,omitempty"`
 			AllowedModels []string                                       `json:"allowedModels"`
 			Budget        struct{ Amount, Period string }                `json:"budget"`
 			SecretTarget  struct{ Cluster, Namespace, Name, Key string } `json:"secretTarget"`
@@ -197,6 +199,12 @@ func planAI(org string, h Entry) (Planned, error) {
 		desired = map[string]any{"owner": s.Owner.Name, "project": s.Project, "component": s.Component, "allowedModels": s.AllowedModels, "budgetMonthly": s.Budget.Amount, "secretNamespace": s.SecretTarget.Namespace, "secretName": s.SecretTarget.Name}
 		if s.ExpiresAt != "" {
 			desired["expiresAt"] = s.ExpiresAt
+		}
+		if len(s.Limits) > 0 {
+			desired["limits"] = s.Limits
+		}
+		if len(s.AllowedCIDRs) > 0 {
+			desired["allowedCIDRs"] = s.AllowedCIDRs
 		}
 		if s.AISystem != "" {
 			desired["aisystem"] = s.AISystem

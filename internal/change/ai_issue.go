@@ -28,7 +28,7 @@ func requireAPIKeyIssue(s api.ChangeRequestSpec, d map[string]any, now time.Time
 		return fmt.Errorf("AI key tier must be prod or nonprod")
 	}
 	for k := range d {
-		if !slices.Contains([]string{"owner", "project", "component", "aisystem", "allowedModels", "budgetMonthly", "secretNamespace", "secretName", "expiresAt"}, k) {
+		if !slices.Contains([]string{"owner", "project", "component", "aisystem", "allowedModels", "budgetMonthly", "secretNamespace", "secretName", "expiresAt", "limits", "allowedCIDRs"}, k) {
 			return fmt.Errorf("unknown apikey-issue field %s", k)
 		}
 	}
@@ -53,6 +53,9 @@ func requireAPIKeyIssue(s api.ChangeRequestSpec, d map[string]any, now time.Time
 		if !ok || err != nil || !expiry.After(now) || expiry.Nanosecond() != 0 {
 			return fmt.Errorf("expiresAt must be a future RFC3339 timestamp with whole-second precision")
 		}
+	}
+	if _, err := aiKeyRestrictions(s); err != nil {
+		return err
 	}
 	amount, ok := d["budgetMonthly"].(string)
 	if !ok || !policy.ValidAIAmount(amount) {
@@ -154,6 +157,13 @@ func (h aiKeyIssueHandler) Apply(ctx context.Context, _ *ocapi.Client, cr *api.C
 	if value, ok := d["expiresAt"].(string); ok {
 		expiry, _ := time.Parse(time.RFC3339, value)
 		u.Object["spec"].(map[string]any)["expiresAt"] = expiry.UTC().Format(time.RFC3339)
+	}
+	restrictions, err := aiKeyRestrictions(cr.Spec)
+	if err != nil {
+		return Result{}, err
+	}
+	for name, value := range restrictions {
+		u.Object["spec"].(map[string]any)[name] = value
 	}
 	u.SetAnnotations(map[string]string{"ai.aenix.io/managed-by": "gitops", "aep.aenix.io/change-uid": string(cr.UID)})
 	old := u.DeepCopy()
