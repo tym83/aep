@@ -23,6 +23,9 @@ type state struct {
 	Pending     []Event           `json:"pending"`
 	DeleteAfter map[string]uint64 `json:"deleteAfter,omitempty"`
 	Seen        map[string]string `json:"seen"`
+	// Cursors hold the last sequence each named sink acknowledged. Pending
+	// events are dropped only once every registered cursor passed them.
+	Cursors map[string]uint64 `json:"cursors,omitempty"`
 }
 type Spool struct {
 	mu    sync.Mutex
@@ -152,53 +155,161 @@ func (s *Spool) Pending() []Event {
 func (s *Spool) Ack(last uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st := s.state
+	return s.save(s.trimmed(s.state, last), false)
+}
+
+// trimmed returns st without the pending events up to last and without the
+// observation checkpoints whose deletion record is acknowledged.
+func (s *Spool) trimmed(st state, last uint64) state {
 	i := 0
 	for i < len(st.Pending) && st.Pending[i].Sequence <= last {
 		i++
 	}
+	old := st
 	st.Pending = st.Pending[i:]
 	st.Seen = map[string]string{}
 	st.DeleteAfter = map[string]uint64{}
-	for k, v := range s.state.Seen {
-		if seq, ok := s.state.DeleteAfter[k]; !ok || seq > last {
+	for k, v := range old.Seen {
+		if seq, ok := old.DeleteAfter[k]; !ok || seq > last {
 			st.Seen[k] = v
 		}
 	}
-	for k, v := range s.state.DeleteAfter {
+	for k, v := range old.DeleteAfter {
 		if v > last {
 			st.DeleteAfter[k] = v
 		}
 	}
-	return s.save(st, false)
+	return st
 }
 
 type Sink interface {
 	Send(context.Context, []Event) error
 }
 
-// Flush replays the whole batch after any sink failure. Consumers deduplicate ID.
+// BatchSize is the most events one delivery sends to one sink.
+const BatchSize = 100
+
+// Register declares the named delivery cursors. A new cursor starts before
+// the oldest pending event, so it receives everything not yet trimmed;
+// cursors of sinks no longer configured are dropped and stop holding events.
+func (s *Spool) Register(names []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(names) == len(s.state.Cursors) {
+		same := true
+		for _, name := range names {
+			_, ok := s.state.Cursors[name]
+			same = same && ok
+		}
+		if same {
+			return nil
+		}
+	}
+	st := s.state
+	st.Cursors = map[string]uint64{}
+	start := st.Sequence
+	if len(st.Pending) > 0 {
+		start = st.Pending[0].Sequence - 1
+	}
+	for _, name := range names {
+		if v, ok := s.state.Cursors[name]; ok {
+			st.Cursors[name] = v
+		} else {
+			st.Cursors[name] = start
+		}
+	}
+	return s.save(s.trimmed(st, minCursor(st)), false)
+}
+
+func minCursor(st state) uint64 {
+	if len(st.Cursors) == 0 {
+		return 0
+	}
+	low := st.Sequence
+	for _, v := range st.Cursors {
+		low = min(low, v)
+	}
+	return low
+}
+
+// Backlog is the number of pending events the named cursor has not
+// acknowledged, and the ingestion time of the oldest of them.
+func (s *Spool) Backlog(name string) (int, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cursor := s.state.Cursors[name]
+	n, oldest := 0, ""
+	for _, e := range s.state.Pending {
+		if e.Sequence > cursor {
+			if n == 0 {
+				oldest = e.RecordedAt
+			}
+			n++
+		}
+	}
+	return n, oldest
+}
+
+// Deliver sends up to BatchSize events after the named cursor to sink and
+// advances only that cursor. A failing sink therefore neither blocks nor
+// re-sends to the others; it holds pending events until it recovers or the
+// spool capacity is reached. It returns how many events were sent.
+func (s *Spool) Deliver(ctx context.Context, name string, sink Sink) (int, error) {
+	s.mu.Lock()
+	cursor, ok := s.state.Cursors[name]
+	var batch []Event
+	for _, e := range s.state.Pending {
+		if e.Sequence > cursor {
+			batch = append(batch, e)
+			if len(batch) == BatchSize {
+				break
+			}
+		}
+	}
+	s.mu.Unlock()
+	if !ok {
+		return 0, fmt.Errorf("sink %s is not registered", name)
+	}
+	if len(batch) == 0 {
+		return 0, nil
+	}
+	if err := sink.Send(ctx, batch); err != nil {
+		return 0, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.state
+	st.Cursors = map[string]uint64{}
+	for k, v := range s.state.Cursors {
+		st.Cursors[k] = v
+	}
+	if _, still := st.Cursors[name]; !still {
+		return len(batch), nil
+	}
+	st.Cursors[name] = max(st.Cursors[name], batch[len(batch)-1].Sequence)
+	return len(batch), s.save(s.trimmed(st, minCursor(st)), false)
+}
+
+// Flush delivers one batch to each sink with an independent cursor per sink
+// position. A failure of one sink is returned but does not hold the others.
 func (s *Spool) Flush(ctx context.Context, sinks []Sink) error {
 	if len(sinks) == 0 {
 		return fmt.Errorf("at least one sink required")
 	}
-	p := s.Pending()
-	if len(p) == 0 {
-		return nil
+	names := make([]string, len(sinks))
+	for i := range sinks {
+		names[i] = fmt.Sprintf("sink-%d", i)
 	}
-	if len(p) > 100 {
-		p = p[:100]
+	if err := s.Register(names); err != nil {
+		return err
 	}
 	var failures []error
-	for _, sink := range sinks {
-		if err := sink.Send(ctx, p); err != nil {
+	for i, sink := range sinks {
+		if _, err := s.Deliver(ctx, names[i], sink); err != nil {
 			failures = append(failures, err)
 		}
 	}
-	if len(failures) > 0 {
-		return errors.Join(failures...)
-	}
-	return s.Ack(p[len(p)-1].Sequence)
+	return errors.Join(failures...)
 }
 
 var syncDirectory = func(dir string) error {

@@ -22,7 +22,7 @@ func (s *capturedStore) Put(_ context.Context, k string, b []byte, _ string) err
 func TestSourceIsolationAndPartialEventList(t *testing.T) {
 	s := openTest(t)
 	store := &capturedStore{}
-	credentials := []Credential{{strings.Repeat("a", 32), "aep-cp", "/kubernetes"}, {strings.Repeat("b", 32), "gateway", "/openchoreo"}}
+	credentials := []Credential{{Token: strings.Repeat("a", 32), Source: "aep-cp", Path: "/kubernetes"}, {Token: strings.Repeat("b", 32), Source: "gateway", Path: "/openchoreo"}}
 	if err := ValidateCredentials(credentials); err != nil {
 		t.Fatal(err)
 	}

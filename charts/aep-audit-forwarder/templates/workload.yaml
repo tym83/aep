@@ -19,6 +19,31 @@ metadata:
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ .Release.Namespace }}-{{ .Release.Name }}}
 subjects:
   - {kind: ServiceAccount, name: {{ .Release.Name }}, namespace: {{ .Release.Namespace }}}
+{{- if .Values.organizations.enabled }}
+---
+# Per-organization delivery: the operator writes aep-audit-org-<org>
+# ConfigMaps and source registration Secrets here; the forwarder reads
+# destination Secrets labelled with their organization and writes status.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Release.Name }}-organizations
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, create, update, delete]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Release.Name }}-organizations
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ .Release.Name }}-organizations}
+subjects:
+  - {kind: ServiceAccount, name: {{ .Release.Name }}, namespace: {{ .Release.Namespace }}}
+{{- end }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -77,6 +102,12 @@ spec:
             - --s3-endpoint={{ .Values.s3Endpoint }}
             - --s3-bucket={{ .Values.s3Bucket }}
             - --s3-prefix={{ .Values.s3Prefix }}
+            {{- if .Values.organizations.enabled }}
+            - --namespace=$(POD_NAMESPACE)
+            - --organization-queue-bytes={{ .Values.organizations.queueBytes | int }}
+            {{- else }}
+            - --namespace=
+            {{- end }}
             {{- with .Values.openchoreoAudit }}
             {{- if .kubeconfigSecret }}
             - --openchoreo-audit-kubeconfig=/openchoreo-audit/kubeconfig
@@ -86,6 +117,9 @@ spec:
             - --openchoreo-audit-source={{ .source }}
             {{- end }}
             {{- end }}
+          env:
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
           envFrom:
             - secretRef: {name: {{ .Values.sinkCredentialsSecret }}}
           ports:

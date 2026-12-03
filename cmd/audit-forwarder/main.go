@@ -16,6 +16,7 @@ import (
 
 	"github.com/tym83/aep/internal/audit"
 	"github.com/tym83/aep/internal/objectstore"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
@@ -68,6 +69,8 @@ func run() error {
 	ocContainer := flag.String("openchoreo-audit-container", "api-server", "OpenChoreo API container")
 	ocSource := flag.String("openchoreo-audit-source", "openchoreo", "event source recorded for collected OpenChoreo records")
 	ocLookback := flag.Duration("openchoreo-audit-lookback", 10*time.Minute, "log window read when a pod is first seen")
+	namespace := flag.String("namespace", os.Getenv("POD_NAMESPACE"), "forwarder namespace with organization configurations, source registrations and status; empty disables per-organization delivery")
+	orgQueue := flag.Int("organization-queue-bytes", 16<<20, "durable queue capacity of each organization")
 	flag.Parse()
 	if *cert == "" || *key == "" || *credentials == "" || strings.ContainsAny(*stream, "/\\ \t\n") {
 		return fmt.Errorf("TLS certificate, key, credentials file and safe stream ID required")
@@ -83,7 +86,11 @@ func run() error {
 	if err = audit.ValidateCredentials(sources); err != nil {
 		return err
 	}
-	var sinks []audit.Sink
+	type namedSink struct {
+		name string
+		sink audit.Sink
+	}
+	var sinks []namedSink
 	var deadLetters audit.ObjectWriter
 	if *endpoint == "" {
 		return fmt.Errorf("S3 required for durable dead letters")
@@ -93,21 +100,16 @@ func run() error {
 		return err
 	}
 	if *osURL != "" {
-		sinks = append(sinks, audit.OpenSearch{URL: *osURL, Index: *index, Username: os.Getenv("OPENSEARCH_USERNAME"), Password: os.Getenv("OPENSEARCH_PASSWORD"), DeadLetters: deadLetters})
+		sinks = append(sinks, namedSink{"opensearch", audit.OpenSearch{URL: *osURL, Index: *index, Username: os.Getenv("OPENSEARCH_USERNAME"), Password: os.Getenv("OPENSEARCH_PASSWORD"), DeadLetters: deadLetters}})
 	}
 	if *sys != "" {
-		sinks = append(sinks, audit.Syslog{Address: *sys})
+		sinks = append(sinks, namedSink{"syslog", audit.Syslog{Address: *sys}})
 	}
-	if *endpoint != "" {
-		s, e := objectstore.New(*endpoint, *bucket, *prefix)
-		if e != nil {
-			return e
-		}
-		sinks = append(sinks, audit.S3{Store: s})
+	store, err := objectstore.New(*endpoint, *bucket, *prefix)
+	if err != nil {
+		return err
 	}
-	if len(sinks) == 0 {
-		return fmt.Errorf("configure at least one sink")
-	}
+	sinks = append(sinks, namedSink{"s3", audit.S3{Store: store}})
 	s, err := audit.Open(*dir, *stream, *max)
 	if err != nil {
 		return err
@@ -123,8 +125,33 @@ func run() error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
+	registry := audit.NewSourceRegistry(sources)
+	orgIndex := &audit.OrganizationIndex{}
+	var router *audit.Router
+	if *namespace != "" {
+		kube, e := kubernetes.NewForConfig(cfg)
+		if e != nil {
+			return e
+		}
+		router = audit.NewRouter(*dir, *orgQueue, registry, audit.KubeSecrets{Client: kube, Namespace: *namespace}, deadLetters)
+		sinks = append(sinks, namedSink{"organizations", router})
+		go (&audit.Controller{Client: kube, Namespace: *namespace, Router: router, Sources: registry, Spool: s}).Run(ctx)
+	}
+	names := make([]string, len(sinks))
+	for i, n := range sinks {
+		names[i] = n.name
+	}
+	if err = s.Register(names); err != nil {
+		return err
+	}
+	beat := func(n int) { registry.Touch(audit.ManagementWatchSource, n) }
+	observe := func(u *unstructured.Unstructured, deleted bool) {
+		if u.GetKind() == "Organization" {
+			orgIndex.Set(u.GetName(), !deleted)
+		}
+	}
 	for _, r := range []string{"changerequests", "organizations"} {
-		go audit.Watch(ctx, c, s, r)
+		go audit.Watch(ctx, c, s, r, audit.WatchHooks{Heartbeat: beat, Observe: observe})
 	}
 	if *ocKubeconfig != "" {
 		ocCfg, e := clientcmd.BuildConfigFromFlags("", *ocKubeconfig)
@@ -135,22 +162,39 @@ func run() error {
 		if e != nil {
 			return e
 		}
-		go audit.FollowOpenChoreoAudit(ctx, oc, *ocNamespace, *ocSelector, *ocContainer, *ocSource, *ocLookback, s)
+		registry.AddInternal(*ocSource, audit.CategoryOpenChoreo)
+		go audit.FollowOpenChoreoAudit(ctx, oc, *ocNamespace, *ocSelector, *ocContainer, *ocSource, *ocLookback, s, func(n int) { registry.Touch(*ocSource, n) })
 	}
-	go func() {
-		for ctx.Err() == nil {
-			if e := s.Flush(ctx, sinks); e != nil {
-				log.Printf("audit export retry: %v", e)
+	// Each sink has its own cursor and loop: a failing or slow sink retries
+	// alone and never delays or re-sends to the others.
+	for _, n := range sinks {
+		go func(n namedSink) {
+			failures := 0
+			for ctx.Err() == nil {
+				sent, e := s.Deliver(ctx, n.name, n.sink)
+				wait := time.Second
+				switch {
+				case e != nil:
+					failures++
+					wait = min(time.Second<<min(failures, 6), time.Minute)
+					class, _ := audit.Classify(e)
+					log.Printf("audit export to %s retry (class %s): %v", n.name, class, e)
+				case sent > 0:
+					failures = 0
+					continue
+				default:
+					failures = 0
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(wait):
+				}
 			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(time.Second):
-			}
-		}
-	}()
+		}(n)
+	}
 	mux := http.NewServeMux()
-	receiver := audit.Receiver{Spool: s, Credentials: sources, DeadLetters: deadLetters}
+	receiver := audit.Receiver{Spool: s, Registry: registry, DeadLetters: deadLetters, Organizations: orgIndex.Resolve}
 	mux.Handle("/kubernetes", receiver)
 	mux.Handle("/openchoreo", receiver)
 	mux.Handle("/cozyai", receiver)
@@ -168,6 +212,17 @@ func run() error {
 		size, cap := s.StateSize()
 		fmt.Fprintf(w, "aep_audit_state_bytes %d\naep_audit_state_capacity_bytes %d\n", size, cap)
 		fmt.Fprintf(w, "aep_audit_pending_events %d\naep_audit_oldest_pending_seconds %f\n", len(p), age)
+		for _, n := range sinks {
+			backlog, oldest := s.Backlog(n.name)
+			sinkAge := 0.0
+			if t, e := time.Parse(time.RFC3339Nano, oldest); e == nil {
+				sinkAge = time.Since(t).Seconds()
+			}
+			fmt.Fprintf(w, "aep_audit_sink_backlog_events{sink=%q} %d\naep_audit_sink_oldest_pending_seconds{sink=%q} %f\n", n.name, backlog, n.name, sinkAge)
+		}
+		if router != nil {
+			router.WriteMetrics(w, time.Now())
+		}
 	})
 	srv := &http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, MaxHeaderBytes: 16384, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
 	go func() {

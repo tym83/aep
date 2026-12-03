@@ -114,8 +114,10 @@ func TestAtLeastOnceAndCapacity(t *testing.T) {
 	if e := s.Flush(context.Background(), []Sink{a, b}); e != nil {
 		t.Fatal(e)
 	}
-	if a.calls != 2 || len(s.Pending()) != 0 {
-		t.Fatal("no replay")
+	// The healthy sink advanced its own cursor and is not sent the batch
+	// again; the failed sink retried it.
+	if a.calls != 1 || b.calls != 2 || len(s.Pending()) != 0 {
+		t.Fatalf("independent cursors: healthy %d, failing %d, pending %d", a.calls, b.calls, len(s.Pending()))
 	}
 	s.max = 1024
 	e := event()
