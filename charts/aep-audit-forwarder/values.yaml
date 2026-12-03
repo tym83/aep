@@ -29,7 +29,7 @@ openchoreoAudit:
 # Per-organization SIEM delivery from Organization.spec.audit (docs/audit.md).
 # Each organization gets a durable queue of queueBytes on the spool volume;
 # size storage for spoolBytes x 2 plus queueBytes x 2 per organization.
-organizations:
+organizationAudit:
   enabled: true
   queueBytes: 16777216
 resources:

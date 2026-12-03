@@ -19,7 +19,7 @@ metadata:
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ .Release.Namespace }}-{{ .Release.Name }}}
 subjects:
   - {kind: ServiceAccount, name: {{ .Release.Name }}, namespace: {{ .Release.Namespace }}}
-{{- if .Values.organizations.enabled }}
+{{- if .Values.organizationAudit.enabled }}
 ---
 # Per-organization delivery: the operator writes aep-audit-org-<org>
 # ConfigMaps and source registration Secrets here; the forwarder reads
@@ -102,9 +102,9 @@ spec:
             - --s3-endpoint={{ .Values.s3Endpoint }}
             - --s3-bucket={{ .Values.s3Bucket }}
             - --s3-prefix={{ .Values.s3Prefix }}
-            {{- if .Values.organizations.enabled }}
+            {{- if .Values.organizationAudit.enabled }}
             - --namespace=$(POD_NAMESPACE)
-            - --organization-queue-bytes={{ .Values.organizations.queueBytes | int }}
+            - --organization-queue-bytes={{ .Values.organizationAudit.queueBytes | int }}
             {{- else }}
             - --namespace=
             {{- end }}

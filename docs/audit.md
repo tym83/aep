@@ -369,7 +369,7 @@ acknowledged for the destination that accepted it, not for all of them, so:
 - events are trimmed from a queue only once every destination of that queue
   has acknowledged them;
 - each organization queue is bounded (`--organization-queue-bytes`, chart
-  `organizations.queueBytes`, 16 MiB by default). When a destination stays down
+  `organizationAudit.queueBytes`, 16 MiB by default). When a destination stays down
   long enough to fill it, the oldest events are dropped from that queue only,
   counted as dropped for each destination that had not delivered them, and
   reported by `DeliveryHealthy=False` with reason `BacklogOverflow`. Other
