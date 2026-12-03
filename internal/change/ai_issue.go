@@ -28,18 +28,18 @@ func requireAPIKeyIssue(s api.ChangeRequestSpec, d map[string]any, now time.Time
 		return fmt.Errorf("AI key tier must be prod or nonprod")
 	}
 	for k := range d {
-		if !slices.Contains([]string{"owner", "project", "component", "aisystem", "allowedModels", "budgetMonthly", "secretNamespace", "secretName", "expiresAt", "limits", "allowedCIDRs"}, k) {
+		if !slices.Contains([]string{"owner", "project", "component", "aisystem", "allowedModels", "budgetMonthly", "secretNamespace", "secretName", "expiresAt", "limits", "allowedCIDRs", "externalSecretRef"}, k) {
 			return fmt.Errorf("unknown apikey-issue field %s", k)
 		}
 	}
-	for _, k := range []string{"owner", "project", "component", "secretNamespace", "secretName"} {
+	for _, k := range []string{"owner", "project", "component"} {
 		v, ok := d[k].(string)
 		if !ok || v == "" || len(validation.IsDNS1123Label(v)) > 0 {
 			return fmt.Errorf("desired.%s must be a DNS label", k)
 		}
 	}
-	if !strings.HasPrefix(d["secretNamespace"].(string), "dp-") {
-		return fmt.Errorf("key target namespace must start with dp-")
+	if _, err := aiKeyMaterialSource(d); err != nil {
+		return err
 	}
 	if v, exists := d["aisystem"]; exists {
 		s, ok := v.(string)
@@ -150,7 +150,14 @@ func (h aiKeyIssueHandler) Apply(ctx context.Context, _ *ocapi.Client, cr *api.C
 	}
 	d, _ := DesiredMap(cr.Spec)
 	u := aiObject(cr, "APIKey", cr.Spec.Target.Name)
-	u.Object["spec"] = map[string]any{"owner": map[string]any{"kind": "service", "name": d["owner"]}, "project": d["project"], "component": d["component"], "allowedModels": d["allowedModels"], "budget": map[string]any{"amount": d["budgetMonthly"], "period": "month"}, "secretTarget": map[string]any{"cluster": "workload", "namespace": d["secretNamespace"], "name": d["secretName"], "key": "api_key"}}
+	u.Object["spec"] = map[string]any{"owner": map[string]any{"kind": "service", "name": d["owner"]}, "project": d["project"], "component": d["component"], "allowedModels": d["allowedModels"], "budget": map[string]any{"amount": d["budgetMonthly"], "period": "month"}}
+	source, err := aiKeyMaterialSource(d)
+	if err != nil {
+		return Result{}, err
+	}
+	for name, value := range source {
+		u.Object["spec"].(map[string]any)[name] = value
+	}
 	if system, ok := d["aisystem"]; ok {
 		u.Object["spec"].(map[string]any)["aisystem"] = system
 	}
@@ -177,9 +184,9 @@ func (h aiKeyIssueHandler) Apply(ctx context.Context, _ *ocapi.Client, cr *api.C
 		phase, _, _ := unstructured.NestedString(old.Object, "status", "phase")
 		observed, _, _ := unstructured.NestedInt64(old.Object, "status", "observedGeneration")
 		if phase != "Active" || observed < old.GetGeneration() {
-			return Result{Pending: true, Message: "Waiting for cozyai key delivery"}, nil
+			return Result{Pending: true, Message: "Waiting for cozyai key activation"}, nil
 		}
-		return Result{Executed: true, Message: "AI key issued to its workload Secret"}, nil
+		return Result{Executed: true, Message: "AI key activated by cozyai"}, nil
 	}
 	if !apierrors.IsNotFound(err) {
 		return Result{}, err
@@ -187,5 +194,34 @@ func (h aiKeyIssueHandler) Apply(ctx context.Context, _ *ocapi.Client, cr *api.C
 	if err := h.client.Create(ctx, u, client.FieldOwner("aep-change")); err != nil {
 		return Result{}, err
 	}
-	return Result{Pending: true, Message: "APIKey created; waiting for cozyai key delivery"}, nil
+	return Result{Pending: true, Message: "APIKey created; waiting for cozyai key activation"}, nil
+}
+
+// External references are always resolved by cozyai in the APIKey namespace.
+// AEP records only the reference, never reads or copies external key material.
+func aiKeyMaterialSource(d map[string]any) (map[string]any, error) {
+	if value, exists := d["externalSecretRef"]; exists {
+		_, hasName := d["secretName"]
+		_, hasNamespace := d["secretNamespace"]
+		ref, ok := value.(map[string]any)
+		if !ok || len(ref) != 2 || hasName || hasNamespace {
+			return nil, fmt.Errorf("externalSecretRef must contain only name and key and cannot be combined with a generated Secret target")
+		}
+		name, nameOK := ref["name"].(string)
+		key, keyOK := ref["key"].(string)
+		if !nameOK || name == "" || len(validation.IsDNS1123Subdomain(name)) > 0 || !keyOK || key == "" || len(validation.IsConfigMapKey(key)) > 0 {
+			return nil, fmt.Errorf("externalSecretRef requires a valid Secret name and data key")
+		}
+		return map[string]any{"externalSecretRef": map[string]any{"name": name, "key": key}}, nil
+	}
+	for _, field := range []string{"secretNamespace", "secretName"} {
+		value, ok := d[field].(string)
+		if !ok || value == "" || len(validation.IsDNS1123Label(value)) > 0 {
+			return nil, fmt.Errorf("desired.%s must be a DNS label", field)
+		}
+	}
+	if !strings.HasPrefix(d["secretNamespace"].(string), "dp-") {
+		return nil, fmt.Errorf("key target namespace must start with dp-")
+	}
+	return map[string]any{"secretTarget": map[string]any{"cluster": "workload", "namespace": d["secretNamespace"], "name": d["secretName"], "key": "api_key"}}, nil
 }

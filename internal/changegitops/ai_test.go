@@ -291,3 +291,31 @@ func TestAIGitOpsKeyRestrictions(t *testing.T) {
 		t.Fatalf("restriction change bypassed review: %v %v %v", planned, skipped, err)
 	}
 }
+
+func TestAIGitOpsExternalKey(t *testing.T) {
+	document := strings.ReplaceAll(aiKeyDeclaration, "secretTarget: {cluster: workload, namespace: dp-shop, name: llm-conn, key: api_key}", "externalSecretRef: {name: vault-key, key: OPENAI_API_KEY}")
+	planned, skipped, err := Plan(testOrg(), []FileVersions{{Path: "production/ai/key.yaml", Head: []byte(document), Merged: []byte(document)}})
+	if err != nil || len(planned) != 1 || len(skipped) != 0 {
+		t.Fatalf("%v %v %v", planned, skipped, err)
+	}
+	s := planned[0].Spec
+	s.Requester = "developer"
+	s.Justification = "reviewed external key"
+	if err := change.ValidateSpec(s, testNow); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := change.DesiredMap(s)
+	if d["secretName"] != nil || d["secretNamespace"] != nil || d["externalSecretRef"].(map[string]any)["name"] != "vault-key" {
+		t.Fatal(d)
+	}
+	both := aiKeyDeclaration + "  externalSecretRef: {name: vault-key, key: OPENAI_API_KEY}\n"
+	planned, skipped, err = Plan(testOrg(), []FileVersions{{Path: "production/ai/key.yaml", Head: []byte(both), Merged: []byte(both)}})
+	if err != nil || len(planned) != 0 || len(skipped) != 1 {
+		t.Fatalf("accepted two sources: %v %v %v", planned, skipped, err)
+	}
+	merged := strings.ReplaceAll(document, "vault-key", "another-key")
+	planned, skipped, err = Plan(testOrg(), []FileVersions{{Path: "production/ai/key.yaml", Head: []byte(document), Merged: []byte(merged)}})
+	if err != nil || len(planned) != 0 || len(skipped) != 1 {
+		t.Fatalf("changed reviewed source: %v %v %v", planned, skipped, err)
+	}
+}

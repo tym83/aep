@@ -363,3 +363,13 @@ the cozyai API's int32/int64 ranges; token limits are decoded without floating
 point conversion. CIDRs support IPv4 and IPv6, with at most 64 distinct networks.
 Malformed restrictions are rejected rather than dropped. An empty CIDR list
 means any source address, matching cozyai; omitted limits use tenant defaults.
+
+For externally managed material, `apikey-issue` accepts
+`desired.externalSecretRef: {name: vault-key, key: OPENAI_API_KEY}` instead of
+`secretNamespace`/`secretName`. GitOps accepts the matching native
+`spec.externalSecretRef`. The reference is confined to the APIKey's management
+tier namespace; AEP neither reads nor copies the Secret. The cozyai controller
+activates the key and observes changes from the external secret manager. Exactly
+one material source is required. Generated-key `credential-rotate` does not
+rotate external material: rotate it through its owning secret manager. Explicit
+`apikey-revoke` still revokes access without deleting the external Secret.

@@ -165,16 +165,17 @@ func planAI(org string, h Entry) (Planned, error) {
 		}
 	case "APIKey":
 		var s struct {
-			Owner         struct{ Kind, Name string }                    `json:"owner"`
-			Project       string                                         `json:"project"`
-			Component     string                                         `json:"component"`
-			AISystem      string                                         `json:"aisystem,omitempty"`
-			ExpiresAt     string                                         `json:"expiresAt,omitempty"`
-			Limits        json.RawMessage                                `json:"limits,omitempty"`
-			AllowedCIDRs  json.RawMessage                                `json:"allowedCIDRs,omitempty"`
-			AllowedModels []string                                       `json:"allowedModels"`
-			Budget        struct{ Amount, Period string }                `json:"budget"`
-			SecretTarget  struct{ Cluster, Namespace, Name, Key string } `json:"secretTarget"`
+			Owner             struct{ Kind, Name string }                     `json:"owner"`
+			Project           string                                          `json:"project"`
+			Component         string                                          `json:"component"`
+			AISystem          string                                          `json:"aisystem,omitempty"`
+			ExpiresAt         string                                          `json:"expiresAt,omitempty"`
+			Limits            json.RawMessage                                 `json:"limits,omitempty"`
+			AllowedCIDRs      json.RawMessage                                 `json:"allowedCIDRs,omitempty"`
+			AllowedModels     []string                                        `json:"allowedModels"`
+			Budget            struct{ Amount, Period string }                 `json:"budget"`
+			ExternalSecretRef json.RawMessage                                 `json:"externalSecretRef,omitempty"`
+			SecretTarget      *struct{ Cluster, Namespace, Name, Key string } `json:"secretTarget"`
 		}
 		if err := strictJSON(a.Spec, &s); err != nil {
 			return Planned{}, err
@@ -192,11 +193,23 @@ func planAI(org string, h Entry) (Planned, error) {
 		if operation != "" && operation != "apikey-issue" {
 			return Planned{}, fmt.Errorf("unsupported APIKey operation")
 		}
-		if s.Owner.Kind != "service" || s.Budget.Period != "month" || s.SecretTarget.Cluster != "workload" || s.SecretTarget.Key != "api_key" {
-			return Planned{}, fmt.Errorf("APIKey requires service owner, monthly budget and workload api_key target")
+		if s.Owner.Kind != "service" || s.Budget.Period != "month" {
+			return Planned{}, fmt.Errorf("APIKey requires service owner and monthly budget")
 		}
 		op = api.OperationAPIKeyIssue
-		desired = map[string]any{"owner": s.Owner.Name, "project": s.Project, "component": s.Component, "allowedModels": s.AllowedModels, "budgetMonthly": s.Budget.Amount, "secretNamespace": s.SecretTarget.Namespace, "secretName": s.SecretTarget.Name}
+		desired = map[string]any{"owner": s.Owner.Name, "project": s.Project, "component": s.Component, "allowedModels": s.AllowedModels, "budgetMonthly": s.Budget.Amount}
+		if len(s.ExternalSecretRef) > 0 {
+			if s.SecretTarget != nil {
+				return Planned{}, fmt.Errorf("APIKey must declare exactly one key material source")
+			}
+			desired["externalSecretRef"] = s.ExternalSecretRef
+		} else {
+			if s.SecretTarget == nil || s.SecretTarget.Cluster != "workload" || s.SecretTarget.Key != "api_key" {
+				return Planned{}, fmt.Errorf("APIKey requires a workload api_key target or externalSecretRef")
+			}
+			desired["secretNamespace"] = s.SecretTarget.Namespace
+			desired["secretName"] = s.SecretTarget.Name
+		}
 		if s.ExpiresAt != "" {
 			desired["expiresAt"] = s.ExpiresAt
 		}

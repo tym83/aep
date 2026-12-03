@@ -9,9 +9,11 @@ import (
 	api "github.com/tym83/aep/api/v1alpha1"
 	"github.com/tym83/aep/internal/policy"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 func issueRequest() *api.ChangeRequest {
@@ -22,9 +24,18 @@ func issueRequest() *api.ChangeRequest {
 	return cr
 }
 func TestAIKeyIssue(t *testing.T) {
+	t.Run("generated", func(t *testing.T) { testAIKeyIssue(t, false) })
+	t.Run("external", func(t *testing.T) { testAIKeyIssue(t, true) })
+}
+func testAIKeyIssue(t *testing.T, external bool) {
 	ctx := context.Background()
 	cr := issueRequest()
 	desired, _ := DesiredMap(cr.Spec)
+	if external {
+		delete(desired, "secretNamespace")
+		delete(desired, "secretName")
+		desired["externalSecretRef"] = map[string]any{"name": "vault-key", "key": "OPENAI_API_KEY"}
+	}
 	desired["expiresAt"] = "2099-01-01T03:00:00+03:00"
 	desired["limits"] = map[string]any{"requestsPerMinute": int64(60), "tokensPerMinute": int64(9223372036854775807), "maxConcurrency": int64(2)}
 	desired["allowedCIDRs"] = []string{"192.0.2.0/24", "2001:db8::/32"}
@@ -33,7 +44,20 @@ func TestAIKeyIssue(t *testing.T) {
 	_ = api.AddToScheme(scheme)
 	org := &api.Organization{ObjectMeta: metav1.ObjectMeta{Name: "acme", UID: "org-uid"}, Spec: api.OrganizationSpec{AI: &api.AISpec{Tiers: map[string]api.AITierSpec{"prod": {TokensMonthly: "10", Models: api.AIModels{Allowed: []string{"approved"}}}}}}}
 	org.Status.Conditions = []metav1.Condition{{Type: "AIReady", Status: metav1.ConditionTrue, ObservedGeneration: org.Generation}}
-	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(org).Build()
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(org).WithInterceptorFuncs(interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, object client.Object, opts ...client.GetOption) error {
+			switch value := object.(type) {
+			case *api.Organization:
+			case *unstructured.Unstructured:
+				if value.GetKind() != "APIKey" {
+					t.Fatalf("unexpected material/resource read: %s", value.GetKind())
+				}
+			default:
+				t.Fatalf("unexpected material/resource read: %T", object)
+			}
+			return c.Get(ctx, key, object, opts...)
+		},
+	}).Build()
 	h := aiKeyIssueHandler{c}
 	var err error
 	cr.Status.Before, err = h.Before(ctx, nil, cr, testNow)
@@ -65,9 +89,19 @@ func TestAIKeyIssue(t *testing.T) {
 	if len(cidrs) != 2 || cidrs[0] != "192.0.2.0/24" || cidrs[1] != "2001:db8::/32" {
 		t.Fatal("CIDRs changed", cidrs)
 	}
-	target := spec["secretTarget"].(map[string]any)
-	if target["cluster"] != "workload" || target["namespace"] != "dp-payments" || target["key"] != "api_key" || key.GetAnnotations()["ai.aenix.io/managed-by"] != "gitops" {
-		t.Fatal("incorrect key declaration")
+	if external {
+		ref := spec["externalSecretRef"].(map[string]any)
+		if ref["name"] != "vault-key" || ref["key"] != "OPENAI_API_KEY" || spec["secretTarget"] != nil || key.GetNamespace() != "tenant-acme-prod" {
+			t.Fatal("incorrect external reference", spec)
+		}
+	} else {
+		target := spec["secretTarget"].(map[string]any)
+		if target["cluster"] != "workload" || target["namespace"] != "dp-payments" || target["key"] != "api_key" || spec["externalSecretRef"] != nil {
+			t.Fatal("incorrect generated target", spec)
+		}
+	}
+	if key.GetAnnotations()["ai.aenix.io/managed-by"] != "gitops" {
+		t.Fatal("missing GitOps ownership")
 	}
 	if _, has := key.Object["data"]; has {
 		t.Fatal("key material in declaration")
@@ -170,5 +204,33 @@ func TestAIKeyRestrictionsValidation(t *testing.T) {
 				t.Fatal("accepted invalid restrictions")
 			}
 		})
+	}
+}
+
+func TestAIKeyMaterialSourceValidation(t *testing.T) {
+	for _, ref := range []any{nil, "secret", map[string]any{"name": "s"}, map[string]any{"name": "s", "key": "k", "namespace": "other"}, map[string]any{"name": "../secret", "key": "k"}, map[string]any{"name": "secret", "key": ""}, map[string]any{"name": "secret", "key": "../key"}} {
+		cr := issueRequest()
+		d, _ := DesiredMap(cr.Spec)
+		delete(d, "secretNamespace")
+		delete(d, "secretName")
+		d["externalSecretRef"] = ref
+		cr.Spec.Desired.Raw, _ = json.Marshal(d)
+		if err := ValidateSpec(cr.Spec, testNow); err == nil {
+			t.Fatalf("accepted invalid ref %v", ref)
+		}
+	}
+	cr := issueRequest()
+	d, _ := DesiredMap(cr.Spec)
+	d["externalSecretRef"] = map[string]any{"name": "s", "key": "k"}
+	cr.Spec.Desired.Raw, _ = json.Marshal(d)
+	if err := ValidateSpec(cr.Spec, testNow); err == nil {
+		t.Fatal("accepted two material sources")
+	}
+	delete(d, "externalSecretRef")
+	delete(d, "secretNamespace")
+	delete(d, "secretName")
+	cr.Spec.Desired.Raw, _ = json.Marshal(d)
+	if err := ValidateSpec(cr.Spec, testNow); err == nil {
+		t.Fatal("accepted no material source")
 	}
 }
