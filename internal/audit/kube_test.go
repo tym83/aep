@@ -3,7 +3,10 @@ package audit
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -53,5 +56,42 @@ func TestControllerLoadsConfigurationAndPublishesStatus(t *testing.T) {
 	}
 	if _, err = client.CoreV1().ConfigMaps("aep-system").Get(ctx, SourcesStatusName, metav1.GetOptions{}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestOpenChoreoLogTokenRotatesWithoutRestart(t *testing.T) {
+	kubeconfig := func(server, token string) []byte {
+		return []byte("apiVersion: v1\nkind: Config\nclusters: [{name: c, cluster: {server: " + server + "}}]\nusers: [{name: u, user: {token: " + token + "}}]\ncontexts: [{name: c, context: {cluster: c, user: u}}]\ncurrent-context: c\n")
+	}
+	data := func(server, token, expires string) map[string][]byte {
+		return map[string][]byte{"kubeconfig": kubeconfig(server, token), "source": []byte("openchoreo-default"), "expires": []byte(expires)}
+	}
+	a, cfg, err := followIdentity(data("https://cp.example:6443", "one", "2026-12-03T00:00:00Z"))
+	if err != nil || cfg.BearerToken != "one" {
+		t.Fatal(err)
+	}
+	b, cfg, _ := followIdentity(data("https://cp.example:6443", "two", "2026-12-04T00:00:00Z"))
+	if a != b || cfg.BearerToken != "two" {
+		t.Fatal("a rotated token restarts the follower")
+	}
+	if c, _, _ := followIdentity(data("https://other.example:6443", "two", "")); c == a {
+		t.Fatal("a changed server keeps the follower")
+	}
+	token := &atomic.Value{}
+	token.Store("one")
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got = append(got, r.Header.Get("Authorization")) }))
+	defer srv.Close()
+	client := &http.Client{Transport: rotatingToken{token: token, next: http.DefaultTransport}}
+	for _, next := range []string{"two", ""} {
+		resp, err := client.Get(srv.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		token.Store(next)
+	}
+	if strings.Join(got, ",") != "Bearer one,Bearer two" {
+		t.Fatalf("%v", got)
 	}
 }

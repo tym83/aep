@@ -6,14 +6,17 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log"
+	"net/http"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 )
 
@@ -56,6 +59,41 @@ type follower struct {
 	fingerprint string
 	source      string
 	cancel      context.CancelFunc
+	token       *atomic.Value
+}
+
+// followIdentity fingerprints a log source registration without its bearer
+// token, so a rotated token is handed to the running follower instead of
+// restarting it (which would re-read the lookback window).
+func followIdentity(data map[string][]byte) (string, *rest.Config, error) {
+	cfg, err := clientcmd.RESTConfigFromKubeConfig(data["kubeconfig"])
+	if err != nil {
+		return "", nil, err
+	}
+	stable := map[string][]byte{}
+	for k, v := range data {
+		if k != "kubeconfig" && k != "expires" {
+			stable[k] = v
+		}
+	}
+	probe := rest.AnonymousClientConfig(cfg)
+	ident, _ := json.Marshal([]any{probe.Host, probe.CAData, probe.ServerName, probe.Insecure, cfg.CertData, cfg.Username})
+	stable["kubeconfig"] = ident
+	return fingerprint(stable), cfg, nil
+}
+
+// rotatingToken sets the current bearer token on every request.
+type rotatingToken struct {
+	token *atomic.Value
+	next  http.RoundTripper
+}
+
+func (r rotatingToken) RoundTrip(req *http.Request) (*http.Response, error) {
+	if t, _ := r.token.Load().(string); t != "" {
+		req = req.Clone(req.Context())
+		req.Header.Set("Authorization", "Bearer "+t)
+	}
+	return r.next.RoundTrip(req)
 }
 
 // Run loads and publishes until ctx ends.
@@ -128,8 +166,11 @@ func (c *Controller) follow(ctx context.Context, secrets map[string]corev1.Secre
 	defer c.mu.Unlock()
 	for name, f := range c.followers {
 		s, ok := secrets[name]
-		if ok && fingerprint(s.Data) == f.fingerprint {
-			continue
+		if ok {
+			if fp, cfg, err := followIdentity(s.Data); err == nil && fp == f.fingerprint {
+				f.token.Store(cfg.BearerToken)
+				continue
+			}
 		}
 		f.cancel()
 		c.Sources.RemoveInternal(f.source)
@@ -140,11 +181,15 @@ func (c *Controller) follow(ctx context.Context, secrets map[string]corev1.Secre
 			continue
 		}
 		source := string(s.Data["source"])
-		cfg, err := clientcmd.RESTConfigFromKubeConfig(s.Data["kubeconfig"])
+		fp, cfg, err := followIdentity(s.Data)
 		if source == "" || err != nil {
 			log.Printf("audit: OpenChoreo source registration %s is incomplete", name)
 			continue
 		}
+		token := &atomic.Value{}
+		token.Store(cfg.BearerToken)
+		cfg.BearerToken, cfg.BearerTokenFile = "", ""
+		cfg.WrapTransport = func(rt http.RoundTripper) http.RoundTripper { return rotatingToken{token: token, next: rt} }
 		oc, err := kubernetes.NewForConfig(cfg)
 		if err != nil {
 			log.Printf("audit: OpenChoreo source registration %s: %v", name, err)
@@ -157,7 +202,7 @@ func (c *Controller) follow(ctx context.Context, secrets map[string]corev1.Secre
 			return fallback
 		}
 		fctx, cancel := context.WithCancel(ctx)
-		c.followers[name] = follower{fingerprint: fingerprint(s.Data), source: source, cancel: cancel}
+		c.followers[name] = follower{fingerprint: fp, source: source, cancel: cancel, token: token}
 		c.Sources.AddInternal(source, CategoryOpenChoreo)
 		go FollowOpenChoreoAudit(fctx, oc, value("namespace", "openchoreo-control-plane"), value("selector", "app.kubernetes.io/component=api-server"), value("container", "api-server"), source, 10*time.Minute, c.Spool, func(n int) { c.Sources.Touch(source, n) })
 	}

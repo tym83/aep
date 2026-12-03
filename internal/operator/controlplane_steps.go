@@ -165,6 +165,8 @@ func controlPlaneNamespaceRules() []any {
 		rule("", []string{"serviceaccounts"}, []string{"get", "patch"}),
 		rule("", []string{"pods"}, []string{"get", "list", "delete"}),
 		rule("gateway.kgateway.dev", []string{"gatewayparameters"}, []string{"get", "create", "patch", "delete"}),
+		// Mint tokens of the audit log reader only.
+		M{"apiGroups": []any{""}, "resources": []any{"serviceaccounts/token"}, "resourceNames": []any{AuditLogReaderAccount}, "verbs": []any{"create"}},
 	}
 }
 
@@ -180,7 +182,7 @@ func controlPlaneTokenRules() []any {
 // controlPlaneContractRevision identifies the installed identity contract,
 // so a changed contract is reinstalled with the super-admin credential.
 func controlPlaneContractRevision() (string, error) {
-	b, e := json.Marshal([]any{controlPlaneOperatorRules(), controlPlaneNamespaceRules(), controlPlaneTokenRules()})
+	b, e := json.Marshal([]any{controlPlaneOperatorRules(), controlPlaneNamespaceRules(), controlPlaneTokenRules(), auditLogReaderRules()})
 	if e != nil {
 		return "", e
 	}
@@ -228,6 +230,13 @@ func (s *controlPlaneSession) installContract(ctx context.Context, admin *Cluste
 	tokenBinding := obj("rbac.authorization.k8s.io/v1", "RoleBinding", "kube-system", controlPlaneOperatorAccount, nil)
 	tokenBinding.Object["roleRef"] = M{"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": controlPlaneOperatorAccount}
 	tokenBinding.Object["subjects"] = subject
+	// The audit log reader only reads OpenChoreo API pods and their logs;
+	// the forwarder collects AUDIT-LOG records with its token.
+	readerRole := obj("rbac.authorization.k8s.io/v1", "Role", OpenChoreoNamespace, AuditLogReaderAccount, nil)
+	readerRole.Object["rules"] = auditLogReaderRules()
+	readerBinding := obj("rbac.authorization.k8s.io/v1", "RoleBinding", OpenChoreoNamespace, AuditLogReaderAccount, nil)
+	readerBinding.Object["roleRef"] = M{"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": AuditLogReaderAccount}
+	readerBinding.Object["subjects"] = []any{M{"kind": "ServiceAccount", "name": AuditLogReaderAccount, "namespace": OpenChoreoNamespace}}
 	for _, item := range []struct {
 		resource string
 		u        *unstructured.Unstructured
@@ -235,6 +244,8 @@ func (s *controlPlaneSession) installContract(ctx context.Context, admin *Cluste
 		{"serviceaccounts", obj("v1", "ServiceAccount", controlPlaneOperatorNamespace, controlPlaneOperatorAccount, nil)},
 		{"clusterroles", role}, {"clusterrolebindings", binding}, {"roles", nsRole}, {"rolebindings", nsBinding},
 		{"roles", tokenRole}, {"rolebindings", tokenBinding},
+		{"serviceaccounts", obj("v1", "ServiceAccount", OpenChoreoNamespace, AuditLogReaderAccount, nil)},
+		{"roles", readerRole}, {"rolebindings", readerBinding},
 	} {
 		if e := admin.applyAs(ctx, s.owner, item.resource, item.u); e != nil {
 			return e

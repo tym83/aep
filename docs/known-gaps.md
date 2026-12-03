@@ -99,10 +99,7 @@
   - Whether Flux takes over content installed by hand with the Helm CLI under
     the same release names is unverified; adoption covers only
     ClusterResourceTypes.
-  - Backup readers (`spec.backup`) are not implemented. With
-    `spec.audit.openChoreoAPI`, OpenChoreo API audit records are emitted, but
-    their collection needs a log-reader registration Secret from the platform
-    repository; `AuditReady` reports `OpenChoreoSourceNotRegistered` until it exists.
+  - Backup readers (`spec.backup`) are not implemented.
   - The data plane secret backend is one Cozystack OpenBAO replica with file
     storage, served without TLS inside the management cluster (the Cozystack
     application disables it). Its single unseal key and root token live in a

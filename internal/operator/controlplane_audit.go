@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/tym83/aep/internal/audit"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/client-go/rest"
 )
 
 const (
@@ -63,6 +65,24 @@ func AuditSourceName(cp string) string { return "controlplane-" + cp }
 func AuditOpenChoreoSourceName(cp string) string { return "openchoreo-" + cp }
 
 func auditSourceSecret(cp string) string { return "aep-audit-source-cp-" + cp }
+
+// auditOpenChoreoSecret registers the control plane's OpenChoreo log
+// collection with the forwarder.
+func auditOpenChoreoSecret(cp string) string { return "aep-audit-source-oc-" + cp }
+
+// AuditLogReaderAccount is the ServiceAccount on aep-cp whose token the
+// forwarder uses to read OpenChoreo API pod logs.
+const AuditLogReaderAccount = "aep-audit-log-reader"
+
+// auditLogReaderRules grant reading OpenChoreo API pods and their logs, and
+// nothing else, in the OpenChoreo namespace.
+func auditLogReaderRules() []any {
+	return []any{rule("", []string{"pods", "pods/log"}, []string{"get", "list", "watch"})}
+}
+
+// auditTokenRenewBefore renews the log reader token this long before it
+// expires, as the operator's own aep-cp token.
+const auditTokenRenewBefore = 12 * time.Hour
 
 func (o Options) auditCASecret() string { return orDefault(o.AuditCASecret, DefaultAuditCASecret) }
 
@@ -312,7 +332,12 @@ func (s *controlPlaneSession) auditReady(ctx context.Context) error {
 	}
 	want := []string{AuditSourceName(s.cp.Name)}
 	if s.cp.Spec.Audit.OpenChoreoAPI {
+		if err := s.registerOpenChoreoLogs(ctx); err != nil {
+			return err
+		}
 		want = append(want, AuditOpenChoreoSourceName(s.cp.Name))
+	} else if err := s.deleteAuditSecret(ctx, auditOpenChoreoSecret(s.cp.Name)); err != nil {
+		return err
 	}
 	var received []string
 	for _, name := range want {
@@ -323,8 +348,6 @@ func (s *controlPlaneSession) auditReady(ctx context.Context) error {
 			}
 		}
 		switch {
-		case found == nil && name == AuditOpenChoreoSourceName(s.cp.Name):
-			return &auditError{reason: "OpenChoreoSourceNotRegistered", message: "OpenChoreo API audit is emitted; register its log collection with a Secret labelled " + audit.SourceLabel + "=" + audit.OpenChoreoLogsSource + " and source " + name + " in " + s.r.Options.auditNamespace() + " (docs/audit.md)"}
 		case found == nil:
 			return pending("waiting for the audit forwarder to load source %s", name)
 		case found.LastSeen == "":
@@ -345,6 +368,7 @@ func (s *controlPlaneSession) cleanupAudit(ctx context.Context) error {
 	var errs []error
 	for _, item := range []struct{ av, r, ns, name string }{
 		{"v1", "secrets", s.r.Options.auditNamespace(), auditSourceSecret(s.cp.Name)},
+		{"v1", "secrets", s.r.Options.auditNamespace(), auditOpenChoreoSecret(s.cp.Name)},
 		{"cilium.io/v2", "ciliumnetworkpolicies", s.ns, "aep-audit-egress"},
 	} {
 		u, err := mgmt.get(ctx, item.av, item.r, item.ns, item.name)
@@ -373,6 +397,68 @@ func (s *controlPlaneSession) cleanupAudit(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// registerOpenChoreoLogs writes the forwarder's OpenChoreo log source
+// registration: a kubeconfig of the aep-cp audit log reader with a token the
+// operator mints through its scoped identity and renews before expiry.
+func (s *controlPlaneSession) registerOpenChoreoLogs(ctx context.Context) error {
+	mgmt := s.r.Management
+	ns, name := s.r.Options.auditNamespace(), auditOpenChoreoSecret(s.cp.Name)
+	live, err := mgmt.get(ctx, "v1", "secrets", ns, name)
+	switch {
+	case err == nil:
+		if live.GetLabels()[ControlPlaneLabel] != string(s.cp.UID) {
+			return &auditError{reason: "SourceConflict", message: "Secret " + ns + "/" + name + " belongs to another owner"}
+		}
+		expires, perr := time.Parse(time.RFC3339, string(secretValue(live, "expires")))
+		if perr == nil && time.Until(expires) > auditTokenRenewBefore {
+			return nil
+		}
+	case !apierrors.IsNotFound(err):
+		return err
+	}
+	c, err := s.identity(ctx)
+	if err != nil {
+		return err
+	}
+	token, expiry, err := requestTokenIn(ctx, c, OpenChoreoNamespace, AuditLogReaderAccount)
+	if err != nil {
+		return &auditError{reason: "LogReaderTokenFailed", message: "cannot mint the OpenChoreo audit log reader token: " + err.Error()}
+	}
+	cfg := rest.AnonymousClientConfig(c.Config)
+	cfg.BearerToken = token
+	kubeconfig, err := operatorKubeconfig(cfg)
+	if err != nil {
+		return err
+	}
+	b64 := func(v string) string { return base64.StdEncoding.EncodeToString([]byte(v)) }
+	u := obj("v1", "Secret", ns, name, nil)
+	u.Object["type"] = "Opaque"
+	u.SetLabels(map[string]string{audit.SourceLabel: audit.OpenChoreoLogsSource})
+	u.Object["data"] = M{
+		"kubeconfig": base64.StdEncoding.EncodeToString(kubeconfig),
+		"source":     b64(AuditOpenChoreoSourceName(s.cp.Name)),
+		"namespace":  b64(OpenChoreoNamespace),
+		"expires":    b64(expiry.UTC().Format(time.RFC3339)),
+	}
+	return mgmt.applyAs(ctx, s.owner, "secrets", u)
+}
+
+// deleteAuditSecret removes one of the control plane's registrations from
+// the forwarder namespace.
+func (s *controlPlaneSession) deleteAuditSecret(ctx context.Context, name string) error {
+	u, err := s.r.Management.get(ctx, "v1", "secrets", s.r.Options.auditNamespace(), name)
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if u.GetLabels()[ControlPlaneLabel] != string(s.cp.UID) {
+		return nil
+	}
+	return s.deleteObject(ctx, s.r.Management, "secrets", u)
 }
 
 // meta404 treats a missing resource type (Cilium not installed) as absent.

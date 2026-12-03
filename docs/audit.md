@@ -351,6 +351,9 @@ labels or fields of the payload:
   `/openchoreo` with a registered token, or collected by the forwarder from a
   Secret labelled `aep.aenix.io/audit-source=openchoreo-logs` (keys
   `kubeconfig` and `source`, optional `namespace`, `selector`, `container`).
+  The operator writes this Secret for every ControlPlane with
+  `spec.audit.openChoreoAPI`. When only the token in `kubeconfig` changes, the
+  running collector switches to it without re-reading the logs.
 - `cozyai`: Cozystack AI gateway records posted to `/cozyai`.
 
 Registration Secrets and organization configurations are reloaded every 15 seconds; static credentials from
@@ -446,9 +449,25 @@ then adds `--audit-policy-file`, `--audit-webhook-config-file`,
 application. A transient failure never removes flags that are already set;
 removing `spec.audit` removes them and the registration. The policy records
 metadata for write requests on AEP, Cozystack, OpenChoreo and RBAC resources.
-OpenChoreo records are collected once the platform provides the
-`openchoreo-logs` Secret described above; until then `AuditReady` reports
-`OpenChoreoSourceNotRegistered`.
+With `spec.audit.openChoreoAPI` the operator also enables OpenChoreo's API
+audit records and registers their collection without manual steps:
+
+- the identity contract it installs on aep-cp includes ServiceAccount
+  `openchoreo-control-plane/aep-audit-log-reader` with a Role that only allows
+  get, list and watch on pods and `pods/log` in `openchoreo-control-plane`, and
+  it lets the operator's scoped identity mint tokens for that account only;
+- the operator mints a 24-hour token for it with a TokenRequest, writes Secret
+  `aep-audit-source-oc-<name>` (label
+  `aep.aenix.io/audit-source=openchoreo-logs`, source `openchoreo-<name>`, a
+  kubeconfig for the aep-cp API server) into the forwarder namespace, and
+  renews the token when less than twelve hours remain;
+- `AuditReady` becomes True once both `controlplane-<name>` and
+  `openchoreo-<name>` report heartbeats.
+
+The forwarder reads the aep-cp API server at the address the operator uses, so
+the forwarder namespace needs the same network path to the tenant as the
+operator. Turning `openChoreoAPI` off removes the registration; deleting the
+ControlPlane removes it with the cluster, where the log reader lives.
 
 ## Delivery and evidence boundaries
 
