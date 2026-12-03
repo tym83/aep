@@ -338,3 +338,21 @@ func TestForeignOrganizationDenialsDoNotDiscloseNames(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditorCanOnlyRequestContentAccess(t *testing.T) {
+	_, cl := testServer(t)
+	srv := New(cl, fakeVerifier{map[string]*authn.Identity{"auditor": {Subject: "auditor-id", Username: "reader", Groups: []string{"aep-acme-auditor"}}}}, "tenant-{org}")
+	body := `{"organization":"acme","operation":"content-log-access","model":"normal","target":{"kind":"AI","name":"payments","environment":"prod"},"desired":{"namespace":"tenant-acme-prod","systemUID":"uid"},"window":{"start":"2099-01-01T00:00:00Z","end":"2099-01-01T01:00:00Z"},"justification":"investigate incident"}`
+	res := call(t, srv, "POST", "/v1/changes", "auditor", body, map[string]string{"Idempotency-Key": "access"})
+	if res.Code != http.StatusCreated {
+		t.Fatalf("%d %s", res.Code, res.Body.String())
+	}
+	res = createChange(t, srv, "auditor", "promote")
+	if res.Code != http.StatusForbidden {
+		t.Fatalf("auditor created promotion: %d", res.Code)
+	}
+	res = call(t, srv, "POST", "/v1/changes", "auditor", strings.ReplaceAll(body, "acme", "other"), map[string]string{"Idempotency-Key": "foreign"})
+	if res.Code != http.StatusForbidden {
+		t.Fatalf("auditor crossed organization: %d", res.Code)
+	}
+}

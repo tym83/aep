@@ -149,7 +149,7 @@ func (s *Server) createChange(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "organization must be a DNS-1123 label")
 		return
 	}
-	if !change.CanCreate(req.Organization, id.Groups) {
+	if !change.CanCreate(req.Organization, id.Groups) && !(req.Operation == api.OperationContentLogAccess && change.HasGroup(id.Groups, "aep-"+req.Organization+"-auditor")) {
 		writeError(w, http.StatusForbidden, "organization access denied")
 		return
 	}

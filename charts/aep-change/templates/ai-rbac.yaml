@@ -5,6 +5,9 @@ metadata:
   name: {{ .Release.Namespace }}-{{ .Release.Name }}-ai-controller
 rules:
   - apiGroups: [ai.aenix.io]
+    resources: [aisystems]
+    verbs: [get]
+  - apiGroups: [ai.aenix.io]
     resources: [aiguardrails]
     verbs: [get, list, create, patch]
   - apiGroups: [ai.aenix.io]

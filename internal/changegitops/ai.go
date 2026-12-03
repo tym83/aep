@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"slices"
 	"strings"
+	"time"
 
 	api "github.com/tym83/aep/api/v1alpha1"
 	ext "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -56,7 +58,7 @@ func parseAI(file string, raw []byte) (Entry, error) {
 			return Entry{}, fmt.Errorf("approval must reference a tenant Model")
 		}
 		target = s.Model.Name
-	} else if a.Kind != "APIKey" && a.Kind != "InferenceEndpoint" && a.Kind != "Model" && a.Kind != "UsagePolicy" && a.Kind != "AIGuardrails" {
+	} else if a.Kind != "APIKey" && a.Kind != "InferenceEndpoint" && a.Kind != "Model" && a.Kind != "UsagePolicy" && a.Kind != "AIGuardrails" && a.Kind != "AISystem" {
 		return Entry{}, fmt.Errorf("unsupported AI GitOps kind %s", a.Kind)
 	}
 	return Entry{File: file, Spec: Spec{Target: api.ChangeTarget{Kind: "AI", Name: target, Environment: "prod"}, AI: &a}}, nil
@@ -68,16 +70,35 @@ func planAI(org string, h Entry) (Planned, error) {
 		return Planned{}, fmt.Errorf("AI namespace must match the organization's production tier")
 	}
 	operations := map[string][]string{
-		"AIGuardrails": {"guardrail-change"},
-		"Model":        {"model-retire"}, "ModelApproval": {"model-approve"}, "UsagePolicy": {"ai-budget-change"},
+		"AIGuardrails": {"guardrail-change"}, "AISystem": {"content-log-access"},
+		"Model": {"model-retire"}, "ModelApproval": {"model-approve"}, "UsagePolicy": {"ai-budget-change"},
 		"APIKey": {"apikey-issue", "apikey-revoke", "credential-rotate"}, "InferenceEndpoint": {"model-promote", "model-rollback"},
 	}
 	if operation := a.Metadata.Annotations["aep.aenix.io/operation"]; operation != "" && !slices.Contains(operations[a.Kind], operation) {
 		return Planned{}, fmt.Errorf("operation %s is not supported for %s", operation, a.Kind)
 	}
+	var window *api.ChangeWindow
 	desired := map[string]any{}
 	op := api.OperationModelApprove
 	switch a.Kind {
+	case "AISystem":
+		if a.Metadata.Annotations["aep.aenix.io/operation"] != "content-log-access" {
+			return Planned{}, fmt.Errorf("AISystem declaration requires explicit content-log-access intent")
+		}
+		var spec map[string]any
+		if err := json.Unmarshal(a.Spec, &spec); err != nil || len(spec) == 0 {
+			return Planned{}, fmt.Errorf("reviewed AISystem spec required")
+		}
+		start, e1 := time.Parse(time.RFC3339, a.Metadata.Annotations["aep.aenix.io/access-start"])
+		end, e2 := time.Parse(time.RFC3339, a.Metadata.Annotations["aep.aenix.io/access-end"])
+		uid := a.Metadata.Annotations["aep.aenix.io/target-uid"]
+		if e1 != nil || e2 != nil || uid == "" || !end.After(start) || end.Sub(start) > 24*time.Hour {
+			return Planned{}, fmt.Errorf("content access requires target-uid and a window of at most 24 hours")
+		}
+		window = &api.ChangeWindow{Start: metav1.NewTime(start), End: metav1.NewTime(end)}
+		op = api.OperationContentLogAccess
+		desired = map[string]any{"namespace": a.Metadata.Namespace, "systemUID": uid, "systemSpec": spec}
+
 	case "AIGuardrails":
 		var spec map[string]any
 		if err := json.Unmarshal(a.Spec, &spec); err != nil {
@@ -238,7 +259,7 @@ func planAI(org string, h Entry) (Planned, error) {
 	if err != nil {
 		return Planned{}, err
 	}
-	return Planned{Key: h.Key(), File: h.File, Spec: api.ChangeRequestSpec{Organization: org, Operation: op, Model: api.ModelNormal, Target: h.Spec.Target, Desired: &ext.JSON{Raw: raw}}}, nil
+	return Planned{Key: h.Key(), File: h.File, Spec: api.ChangeRequestSpec{Organization: org, Operation: op, Model: api.ModelNormal, Target: h.Spec.Target, Window: window, Desired: &ext.JSON{Raw: raw}}}, nil
 }
 
 // Previous export attestations are retained only for reviewed-file equality.

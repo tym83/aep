@@ -7,9 +7,8 @@ import (
 	api "github.com/tym83/aep/api/v1alpha1"
 )
 
-// The approval envelope is defined independently of the upstream resource
-// contract. These operations remain NotImplemented until a runtime consumer
-// can enforce the reviewed policy or temporary content access grant.
+// Policy changes and temporary content access share a normal, human approval
+// envelope. Each handler validates its resource or authorization contract.
 func requireAIPolicyApproval(s api.ChangeRequestSpec, _ map[string]any, _ time.Time) error {
 	if s.Model != api.ModelNormal {
 		return fmt.Errorf("%s requires normal human approval", s.Operation)

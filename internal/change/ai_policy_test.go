@@ -11,12 +11,18 @@ func TestAIPolicyApprovalEnvelope(t *testing.T) {
 		t.Run(string(op), func(t *testing.T) {
 			s := modelApprovalRequest().Spec
 			s.Operation = op
-			s.Desired = rawJSON(`{"policy":"reviewed"}`)
+			s.Desired = contentAccessRequest(testNow).Spec.Desired
+			s.Window = contentAccessRequest(testNow).Spec.Window
 			if op == api.OperationGuardrailChange {
 				s.Desired = guardrailRequest().Spec.Desired
 			}
 			for _, tier := range []string{"prod", "nonprod"} {
 				s.Target.Environment = tier
+				if op == api.OperationContentLogAccess {
+					d, _ := DesiredMap(s)
+					d["namespace"] = "tenant-acme-" + tier
+					s.Desired.Raw, _ = json.Marshal(d)
+				}
 				if op == api.OperationGuardrailChange {
 					d, _ := DesiredMap(s)
 					d["policy"].(map[string]any)["tier"] = tier
@@ -38,11 +44,8 @@ func TestAIPolicyApprovalEnvelope(t *testing.T) {
 				t.Fatal("accepted unknown tier")
 			}
 			s.Target.Environment = "prod"
-			if op == api.OperationContentLogAccess && Implemented(op) {
-				t.Fatal("missing runtime contract reported implemented")
-			}
-			if _, ok := HandlerFor(op, nil).(notImplementedHandler); op == api.OperationContentLogAccess && !ok {
-				t.Fatal("unexpected executable handler")
+			if !Implemented(op) {
+				t.Fatal("policy operation not implemented")
 			}
 			security := approval("security", []string{GroupSecurity}, DecisionApprove, testNow)
 			auditor := approval("auditor", []string{"aep-acme-auditor"}, DecisionApprove, testNow)

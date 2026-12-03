@@ -308,10 +308,9 @@ against SHA-256 of the exact enrollment `config.json`, a NUL byte, and the exact
 `cozyai-bootstrap-defaults` `defaults.json` (empty when absent). A Ready annotation
 from an older budget or defaults revision is insufficient.
 
-The remaining unimplemented lifecycle operation is `content-log-access`: its
-trusted authorization adapter is not yet available. The public organization API
-adapter and effective gateway organization settings also remain unavailable.
-Guardrail changes use the draft AIGuardrails contract described below.
+The public organization API adapter and effective gateway organization settings
+remain unavailable. Guardrail and content-access handlers use the draft
+feat/guardrails contracts described below.
 
 For Kubernetes-level GitOps protection, enable cozyai's
 `controller.gitopsWebhook` with TLS and configure its exact `trustedUsers` in the
@@ -345,8 +344,8 @@ The ChangeRequest API also declares `guardrail-change` and `content-log-access`
 with normal human approval only, in `prod` or `nonprod`. Guardrail changes require
 security; content access requires two distinct people, an organization auditor
 and security. Self-approval, service accounts and system decisions cannot satisfy
-these requirements. Content access still returns `NotImplemented`; approval grants no access.
-Guardrail changes have the executable handler described below.
+these requirements. Both operations have executable handlers described below; content access is
+consumed directly from the approved ChangeRequest by cozyai.
 
 APIKey issuance and production GitOps imports support optional `spec.expiresAt`
 (`desired.expiresAt` for a direct ChangeRequest). Use a future RFC3339 timestamp
@@ -386,3 +385,22 @@ not a live inference test. Restoring a previous policy requires another approved
 change. The integration currently targets the uncommitted `feat/guardrails`
 contract (AIGuardrails type and KubernetesPolicies consumer); install/pin the
 matching upstream implementation before using it. No cozyai files were changed.
+
+
+`content-log-access` binds a human requester to `target.name` (an existing
+AISystem), `desired.namespace` (the exact organization tier), `desired.systemUID`
+and `window.start/end` (at most 24 hours). The system must use encrypted-full
+logging. Before approval AEP captures its UID/spec; execution rechecks that state
+and distinct auditor/security approvals. Auditors may request this operation
+through the API but cannot request unrelated changes with only that role.
+The draft cozyai ChangeRequests authorizer consumes the approved/applied AEP
+ChangeRequest directly; no invented ai.aenix.io grant object is created. This is
+an upstream contract deviation from the original generic object-apply plan.
+Deletion or window expiry invalidates access; previously read content cannot be
+recalled. Install the matching trusted authorizer before exposing content reads.
+
+GitOps can request this operation with an AISystem manifest annotated
+`aep.aenix.io/operation: content-log-access`, `aep.aenix.io/target-uid`,
+`aep.aenix.io/access-start` and `aep.aenix.io/access-end` (RFC3339). Its complete
+spec is a read precondition, not an update to the system. GitOps requester role
+requirements still apply. No content is returned by AEP or stored in its audit.

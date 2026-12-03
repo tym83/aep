@@ -188,6 +188,9 @@ func (h clusterAttachHandler) Apply(ctx context.Context, _ *ocapi.Client, cr *ap
 	return Result{Executed: e == nil, Message: "external cluster assignment recorded"}, e
 }
 func (r *Reconciler) handler(op api.ChangeOperation) Handler {
+	if op == api.OperationContentLogAccess {
+		return contentAccessHandler{r.Client}
+	}
 	if op == api.OperationGuardrailChange {
 		return guardrailHandler{r.Client}
 	}

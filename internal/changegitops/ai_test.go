@@ -355,3 +355,39 @@ spec:
 		t.Fatalf("policy bypassed review: %v %v %v", planned, skipped, err)
 	}
 }
+
+func TestAIGitOpsContentAccess(t *testing.T) {
+	document := `apiVersion: ai.aenix.io/v1alpha1
+kind: AISystem
+metadata:
+  name: payments
+  namespace: tenant-acme-prod
+  annotations:
+    ai.aenix.io/managed-by: gitops
+    aep.aenix.io/operation: content-log-access
+    aep.aenix.io/target-uid: system-uid
+    aep.aenix.io/access-start: "2099-01-01T00:00:00Z"
+    aep.aenix.io/access-end: "2099-01-01T01:00:00Z"
+spec:
+  contentLogging: encrypted-full
+`
+	planned, skipped, err := Plan(testOrg(), []FileVersions{{Path: "production/ai/access.yaml", Head: []byte(document), Merged: []byte(document)}})
+	if err != nil || len(planned) != 1 || len(skipped) != 0 {
+		t.Fatalf("%v %v %v", planned, skipped, err)
+	}
+	s := planned[0].Spec
+	s.Requester = "developer"
+	s.Justification = "incident review"
+	if s.Operation != api.OperationContentLogAccess || s.Window == nil || s.Window.End.Sub(s.Window.Start.Time).Hours() != 1 {
+		t.Fatal(s)
+	}
+	if err := change.ValidateSpec(s, testNow); err != nil {
+		t.Fatal(err)
+	}
+	for _, merged := range []string{strings.ReplaceAll(document, "01:00:00", "02:00:00"), strings.ReplaceAll(document, "system-uid", "other-uid")} {
+		planned, skipped, err = Plan(testOrg(), []FileVersions{{Path: "production/ai/access.yaml", Head: []byte(document), Merged: []byte(merged)}})
+		if err != nil || len(planned) != 0 || len(skipped) != 1 {
+			t.Fatalf("grant bypassed review: %v %v %v", planned, skipped, err)
+		}
+	}
+}
