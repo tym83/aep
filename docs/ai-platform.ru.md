@@ -331,3 +331,12 @@ access-end (RFC3339). Полная spec служит проверкой сост
 Локальная команда: `sh tests/contracts/cozyai-content.sh /path/to/cozyai`.
 Это проверка контракта авторизации, а не живой расшифровки журнала. В установке
 username из TokenReview должен совпадать с аутентифицированным username AEP.
+
+Первичное создание production Model выполняется через `model-approve` с
+`modelSpec`, `sourceModel`, digest и trustRemoteCode. Модель nonprod должна быть
+Ready на текущем поколении, а полная spec — совпадать с одобренной. AEP сохраняет
+UID/spec/digest источника, создаёт production Model после решения человека и
+ждёт совпадения полученного дайджеста перед созданием ModelApproval. Чужая модель
+не присваивается, Secret источника не копируется; необходимые учётные данные
+нужно отдельно подготовить в prod. GitOps использует Model с явной операцией
+model-approve и аннотациями aep.aenix.io/source-model и aep.aenix.io/digest.

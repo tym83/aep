@@ -71,7 +71,7 @@ func planAI(org string, h Entry) (Planned, error) {
 	}
 	operations := map[string][]string{
 		"AIGuardrails": {"guardrail-change"}, "AISystem": {"content-log-access"},
-		"Model": {"model-retire"}, "ModelApproval": {"model-approve"}, "UsagePolicy": {"ai-budget-change"},
+		"Model": {"model-retire", "model-approve"}, "ModelApproval": {"model-approve"}, "UsagePolicy": {"ai-budget-change"},
 		"APIKey": {"apikey-issue", "apikey-revoke", "credential-rotate"}, "InferenceEndpoint": {"model-promote", "model-rollback"},
 	}
 	if operation := a.Metadata.Annotations["aep.aenix.io/operation"]; operation != "" && !slices.Contains(operations[a.Kind], operation) {
@@ -124,6 +124,21 @@ func planAI(org string, h Entry) (Planned, error) {
 		h.Spec.Target.Name = org
 
 	case "Model":
+		if a.Metadata.Annotations["aep.aenix.io/operation"] == "model-approve" {
+			var spec map[string]any
+			if err := json.Unmarshal(a.Spec, &spec); err != nil || len(spec) == 0 {
+				return Planned{}, fmt.Errorf("reviewed Model spec required")
+			}
+			source := a.Metadata.Annotations["aep.aenix.io/source-model"]
+			digest := a.Metadata.Annotations["aep.aenix.io/digest"]
+			if source == "" || digest == "" {
+				return Planned{}, fmt.Errorf("initial Model approval requires source-model and digest annotations")
+			}
+			trust, _ := spec["trustRemoteCode"].(bool)
+			op = api.OperationModelApprove
+			desired = map[string]any{"sourceModel": source, "modelSpec": spec, "digest": digest, "trustRemoteCode": trust}
+			break
+		}
 		if a.Metadata.Annotations["aep.aenix.io/operation"] != "model-retire" {
 			return Planned{}, fmt.Errorf("Model declarations require explicit model-retire intent")
 		}

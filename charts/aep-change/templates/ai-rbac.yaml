@@ -19,7 +19,7 @@ rules:
     verbs: [get, create, patch]
   - apiGroups: [ai.aenix.io]
     resources: [models]
-    verbs: [get, list, delete]
+    verbs: [get, list, create, delete]
   - apiGroups: [ai.aenix.io]
     resources: [modelapprovals]
     verbs: [get, create, patch]

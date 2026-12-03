@@ -32,7 +32,7 @@ func requireModelApprove(s api.ChangeRequestSpec, d map[string]any, now time.Tim
 	}
 	for k, v := range d {
 		switch k {
-		case "digest":
+		case "digest", "modelSpec", "sourceModel":
 		case "expiresAt":
 			value, ok := v.(string)
 			expiry, err := time.Parse(time.RFC3339, value)
@@ -47,7 +47,7 @@ func requireModelApprove(s api.ChangeRequestSpec, d map[string]any, now time.Tim
 			return fmt.Errorf("unknown model-approve field %s", k)
 		}
 	}
-	return nil
+	return validateModelCreation(s, d)
 }
 
 func aiObject(cr *api.ChangeRequest, kind, name string) *unstructured.Unstructured {
@@ -85,6 +85,9 @@ func (h modelApproveHandler) model(ctx context.Context, cr *api.ChangeRequest) (
 }
 
 func (h modelApproveHandler) Before(ctx context.Context, _ *ocapi.Client, cr *api.ChangeRequest, now time.Time) ([]api.BindingSnapshot, error) {
+	if d, err := DesiredMap(cr.Spec); err == nil && d["modelSpec"] != nil {
+		return h.creationBefore(ctx, cr, now)
+	}
 	u, err := h.model(ctx, cr)
 	if err != nil {
 		return nil, err
@@ -126,6 +129,15 @@ func (h modelApproveHandler) Apply(ctx context.Context, _ *ocapi.Client, cr *api
 		return Result{}, fmt.Errorf("model approval requires an organization approver")
 	}
 	d, _ := DesiredMap(cr.Spec)
+	if d["modelSpec"] != nil {
+		ready, err := h.ensureCreatedModel(ctx, cr)
+		if err != nil {
+			return Result{}, err
+		}
+		if !ready {
+			return Result{Pending: true, Message: "Waiting for production Model acquisition and digest verification"}, nil
+		}
+	}
 	trust, _ := d["trustRemoteCode"].(bool)
 	u := aiObject(cr, "ModelApproval", "aep-"+string(cr.UID))
 	u.Object["spec"] = map[string]any{"model": map[string]any{"kind": "Model", "name": cr.Spec.Target.Name}, "digest": d["digest"], "trustRemoteCode": trust, "approvedBy": approver, "changeRequest": cr.Namespace + "/" + cr.Name, "reason": cr.Spec.Justification}

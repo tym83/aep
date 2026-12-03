@@ -391,3 +391,44 @@ spec:
 		}
 	}
 }
+
+func TestAIGitOpsInitialModel(t *testing.T) {
+	document := `apiVersion: ai.aenix.io/v1alpha1
+kind: Model
+metadata:
+  name: production-model
+  namespace: tenant-acme-prod
+  annotations:
+    ai.aenix.io/managed-by: gitops
+    aep.aenix.io/operation: model-approve
+    aep.aenix.io/source-model: candidate
+    aep.aenix.io/digest: sha256:` + strings.Repeat("a", 64) + `
+spec:
+  source: {huggingFace: {repo: team/model, revision: "` + strings.Repeat("b", 40) + `"}}
+  type: model
+  format: safetensors
+  task: text-generation
+`
+	planned, skipped, err := Plan(testOrg(), []FileVersions{{Path: "production/ai/model.yaml", Head: []byte(document), Merged: []byte(document)}})
+	if err != nil || len(planned) != 1 || len(skipped) != 0 {
+		t.Fatalf("%v %v %v", planned, skipped, err)
+	}
+	s := planned[0].Spec
+	s.Requester = "developer"
+	s.Justification = "reviewed initial model"
+	if s.Operation != api.OperationModelApprove {
+		t.Fatal(s.Operation)
+	}
+	if err := change.ValidateSpec(s, testNow); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := change.DesiredMap(s)
+	if d["sourceModel"] != "candidate" || d["modelSpec"] == nil {
+		t.Fatal("lost source preconditions")
+	}
+	merged := strings.ReplaceAll(document, "team/model", "other/model")
+	planned, skipped, err = Plan(testOrg(), []FileVersions{{Path: "production/ai/model.yaml", Head: []byte(document), Merged: []byte(merged)}})
+	if err != nil || len(planned) != 0 || len(skipped) != 1 {
+		t.Fatalf("source changed after review: %v %v %v", planned, skipped, err)
+	}
+}

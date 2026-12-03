@@ -414,3 +414,13 @@ API, using a Go overlay without changing cozyai files. To run it locally:
 `sh tests/contracts/cozyai-content.sh /path/to/cozyai`.
 The check covers authorization metadata, not live content decryption. Deployment
 must align the TokenReview username claim with AEP's authenticated username.
+
+Initial production Model provisioning uses `model-approve` with `modelSpec` and
+`sourceModel` in addition to digest/trustRemoteCode. The named nonprod Model must
+be Ready at its current generation, and its full spec must equal the reviewed
+spec. AEP snapshots its UID/spec/digest, creates the production Model only after
+human approval, and waits for cozyai to report the identical acquired digest
+before creating ModelApproval. It never adopts an existing foreign Model or
+copies credential Secrets. Source credentials must be provisioned separately in
+the production tier. GitOps uses a native Model with explicit operation
+`model-approve`, `aep.aenix.io/source-model` and `aep.aenix.io/digest` annotations.
