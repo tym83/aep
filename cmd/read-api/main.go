@@ -45,6 +45,7 @@ func run() error {
 	flag.StringVar(&tlsCert, "tls-cert", "", "TLS certificate file; serve plain HTTP when empty")
 	flag.StringVar(&tlsKey, "tls-key", "", "TLS key file")
 	flag.StringVar(&namespace, "namespace", "aep-system", "Management namespace containing compliance snapshots")
+	auditNamespace := flag.String("audit-namespace", "", "Namespace of the audit forwarder status; default --namespace")
 	flag.StringVar(&openChoreoURL, "openchoreo-url", "", "OpenChoreo API URL for environment-scoped log access; disabled when empty")
 	flag.StringVar(&openChoreoHost, "openchoreo-host", "", "Host header for --openchoreo-url when it is an internal gateway address")
 	logOptions := zap.Options{}
@@ -88,7 +89,7 @@ func run() error {
 	if e != nil {
 		return e
 	}
-	handler, e := readapi.New(direct, apps, verifier, orgNamespaceTemplate, consoleURLTemplate, readapi.WithComplianceNamespace(namespace), readapi.WithOpenChoreoHost(openChoreoURL, openChoreoHost, nil))
+	handler, e := readapi.New(direct, apps, verifier, orgNamespaceTemplate, consoleURLTemplate, readapi.WithComplianceNamespace(namespace), readapi.WithAuditNamespace(*auditNamespace), readapi.WithOpenChoreoHost(openChoreoURL, openChoreoHost, nil))
 	if e != nil {
 		return e
 	}

@@ -11,6 +11,9 @@ oidc:
   groupsClaim: groups
 # Namespace where the operator collector stores compliance snapshots.
 complianceNamespace: aep-system
+# Namespace of the audit forwarder status ConfigMaps (aep-audit-status-<org>);
+# empty means complianceNamespace.
+auditNamespace: ""
 orgNamespaceTemplate: tenant-{org}
 # Example: https://console.example.org/{{.Namespace}}/{{.Kind}}/{{.Name}}
 consoleUrlTemplate: ""
