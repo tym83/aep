@@ -138,3 +138,13 @@ organizations:
 #   organizations: [acme, globex]
 #   namespaces:                   # optional per-organization overrides
 #     acme: itsm-acme
+
+# Optional on-call delivery journey (docs/alerting.md). Deploys recording
+# PagerDuty and JSM mocks in its own namespace, sets spec.alerting on the
+# organization (restored afterwards) and checks one incident opened and
+# closed per vendor with the same dedup key, retries after 429/5xx and
+# delivery without an RCA agent. It also runs with these defaults when
+# -run names TestAlerting.
+# alerting:
+#   organization: acme            # default: the first organization above
+#   mockImage: python:3.13-alpine # any image with python3

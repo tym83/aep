@@ -152,7 +152,10 @@ type OrganizationSpec struct {
 	VCS      *VCSSpec      `json:"vcs,omitempty"`
 	GitOps   *GitOpsSpec   `json:"gitops,omitempty"`
 	// ITSM, when set, makes the operator run the organization's ITSM bridge.
-	ITSM         *ITSMSpec           `json:"itsm,omitempty"`
+	ITSM *ITSMSpec `json:"itsm,omitempty"`
+	// Alerting, when set, makes the operator run the organization's alert
+	// notifier (docs/alerting.md).
+	Alerting     *AlertingSpec       `json:"alerting,omitempty"`
 	Policy       PolicySpec          `json:"policy,omitempty"`
 	DisplayName  string              `json:"displayName"`
 	Profile      string              `json:"profile"`

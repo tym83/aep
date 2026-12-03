@@ -1,0 +1,12 @@
+FROM golang:1.26.5 AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+ARG AEP_VERSION=dev
+RUN CGO_ENABLED=0 go build -ldflags "-X github.com/tym83/aep/internal/version.Version=${AEP_VERSION}" -trimpath -o /alert-notifier ./cmd/alert-notifier
+FROM scratch
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=build /alert-notifier /alert-notifier
+USER 65532:65532
+ENTRYPOINT ["/alert-notifier"]

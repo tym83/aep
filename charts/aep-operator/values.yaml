@@ -130,6 +130,24 @@ itsm:
   # The change service's oidc.audience; empty adds no audience mapper.
   aepAudience: ""
 
+# Per-organization alert notifiers (docs/alerting.md). For every Organization
+# with spec.alerting the operator creates the HelmRelease "alert-notifier" of
+# chart aep-alert-notifier in aep-<org> and its ingest Secret
+# alert-notifier-ingest.
+alerting:
+  chart:
+    name: aep-alert-notifier
+    sourceRef: {kind: HelmRepository, name: aep, namespace: aep-gitops}
+    # Empty uses this chart's version: release charts share one version.
+    version: ""
+  # ServiceAccount of the read API, allowed to read each notifier's read model.
+  readApiServiceAccount: aep-system/aep-read-api
+  # Let the aep-mcp alert router (componentAccess.mcp) forward Observer
+  # alerts to the notifiers with its projected token.
+  trustAlertRouter: true
+  # Further service accounts allowed to post with a projected token.
+  trustedServiceAccounts: []
+
 # Public HTTPS cozyai gateway base URL; empty disables LLM claims.
 aiGatewayURL: ""
 

@@ -39,6 +39,8 @@ jobs:
             dockerfile: Dockerfile.read-api
           - name: aep-itsm-bridge
             dockerfile: Dockerfile.itsm-bridge
+          - name: aep-alert-notifier
+            dockerfile: Dockerfile.alert-notifier
           - name: aep-change-api
             dockerfile: Dockerfile.change-api
           - name: aep-change-controller

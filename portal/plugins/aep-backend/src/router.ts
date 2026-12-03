@@ -19,7 +19,7 @@ export function createRouter(options: {
     const read =
       req.method === 'GET' &&
       (/^\/v1\/me$/.test(req.path) ||
-        /^\/v1\/organizations\/[a-z0-9-]+\/(services|changes|compliance|costs)$/.test(
+        /^\/v1\/organizations\/[a-z0-9-]+\/(services|changes|compliance|costs|alerts)$/.test(
           req.path,
         ));
     const change =
@@ -77,6 +77,8 @@ export function createRouter(options: {
             ? `?tier=${aiTier}`
             : req.path.endsWith('/costs')
             ? costQuery(req.query)
+            : req.path.endsWith('/alerts')
+            ? alertsQuery(req.query)
             : ''
         }`,
         {
@@ -126,6 +128,13 @@ export function createRouter(options: {
     }
   });
   return router;
+}
+
+// Only the status filter reaches the read API.
+function alertsQuery(query: express.Request['query']) {
+  return query.status === 'firing' || query.status === 'resolved'
+    ? `?status=${query.status}`
+    : '';
 }
 
 function costQuery(query: express.Request['query']) {
