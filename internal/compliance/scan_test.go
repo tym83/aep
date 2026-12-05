@@ -63,9 +63,9 @@ func TestNormalizeCIS(t *testing.T) {
 	run := NormalizeCIS(RunID("nonprod", now), "nonprod", "cis-2.0", "v0.17.0", now, now.Add(time.Minute), []NodeOutput{
 		{Node: "a", State: "completed", Output: []byte("warning: x\n" + bench)},
 		{Node: "b", State: "completed", Output: []byte(strings.ReplaceAll(bench, `"FAIL"`, `"PASS"`))},
-		{Node: "c", State: "timeout"},
+		{Node: "c", State: "timeout", Message: "pod Pending; waiting ErrImagePull: denied"},
 	})
-	if run.State != StatePartial || len(run.Nodes) != 3 || run.Nodes[2].State != "timeout" {
+	if run.State != StatePartial || len(run.Nodes) != 3 || run.Nodes[2].State != "timeout" || run.Nodes[2].Message != "pod Pending; waiting ErrImagePull: denied" {
 		t.Fatalf("%+v", run.Nodes)
 	}
 	if run.Totals.Pass != 3 || run.Totals.Fail != 1 || run.Totals.Warn != 2 || run.Totals.NotAssessed != 4 {

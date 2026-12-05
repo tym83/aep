@@ -372,3 +372,20 @@ func TestExceptionCandidateAndRendering(t *testing.T) {
 		t.Fatal(resources)
 	}
 }
+
+func TestCISDueRetriesFailedRunSooner(t *testing.T) {
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	spec := &api.CISScanSpec{}
+	prev := func(state string, age time.Duration) compliance.CISSummary {
+		return compliance.CISSummary{Runs: []compliance.RunRef{{ID: "r", State: state, StartedAt: now.Add(-age)}}}
+	}
+	if cisDue(prev(compliance.StateCompleted, 2*time.Hour), spec, now) {
+		t.Fatal("a completed run waits for the schedule")
+	}
+	if !cisDue(prev(compliance.StateFailed, 2*time.Hour), spec, now) {
+		t.Fatal("a failed run is retried after an hour")
+	}
+	if cisDue(prev(compliance.StateFailed, 30*time.Minute), spec, now) {
+		t.Fatal("a failed run is not retried before an hour")
+	}
+}
