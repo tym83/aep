@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"maps"
 	"slices"
@@ -16,6 +17,7 @@ import (
 )
 
 const AICondition = "AIReady"
+const aiGuardrailPolicyField = "policy"
 const aiAPI = "ai.aenix.io/v1alpha1"
 
 // ai publishes tier policy; only the gateway can acknowledge enforcement.
@@ -163,7 +165,7 @@ func aiGatewaySpec(a *api.AISpec, tier api.AITierSpec) M {
 		if mode == "" {
 			mode = "closed"
 		}
-		spec["guardrails"] = M{"policy": a.Guardrails.Policy, "failMode": mode}
+		spec["guardrails"] = M{aiGuardrailPolicyField: a.Guardrails.Policy, "failMode": mode}
 	}
 	return spec
 }
@@ -180,7 +182,7 @@ func aiGatewayEnforced(o *unstructured.Unstructured) bool {
 	for _, raw := range conditions {
 		c, ok := raw.(map[string]any)
 		if ok && c["type"] == "Enforced" {
-			return c["status"] == "True" && c["observedGeneration"] == o.GetGeneration()
+			return c["status"] == string(metav1.ConditionTrue) && c["observedGeneration"] == o.GetGeneration()
 		}
 	}
 	return false

@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -34,18 +35,18 @@ func ValidateOrganizationAI(o *api.Organization) error {
 		return fmt.Errorf("ai.guardrails.failMode must be closed or open")
 	}
 	if a.ContentLogging != "" && a.ContentLogging != "off" && a.Guardrails.Policy == "" {
-		return fmt.Errorf("ai.contentLogging requires a named guardrails policy")
+		return errors.New("ai.contentLogging requires a named guardrails policy")
 	}
 	if a.Guardrails.Policy != "" && len(validation.IsDNS1123Subdomain(a.Guardrails.Policy)) != 0 {
-		return fmt.Errorf("ai.guardrails.policy must be a Kubernetes name")
+		return errors.New("ai.guardrails.policy must be a Kubernetes name")
 	}
 	if len(a.ExternalProviders) > 32 {
-		return fmt.Errorf("ai.externalProviders supports at most 32 names")
+		return errors.New("ai.externalProviders supports at most 32 names")
 	}
 	seen := map[string]bool{}
 	for _, name := range a.ExternalProviders {
 		if name == "" || len(name) > 253 || seen[name] {
-			return fmt.Errorf("ai.externalProviders requires unique nonempty names of at most 253 characters")
+			return errors.New("ai.externalProviders requires unique nonempty names of at most 253 characters")
 		}
 		seen[name] = true
 	}

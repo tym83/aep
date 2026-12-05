@@ -3,10 +3,11 @@ package operator
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -213,7 +214,7 @@ func TestAIBootstrapReadinessBindsDefaultsAndEnrollment(t *testing.T) {
 	}
 	enrollment := obj("v1", "ConfigMap", s.aiBootstrapNamespace(), "tenant-acme-prod", nil)
 	hash := sha256.Sum256([]byte("enrollment-v1\x00defaults-v1"))
-	enrollment.SetAnnotations(map[string]string{"ai.aenix.io/bootstrap-state": "Ready", "ai.aenix.io/bootstrap-observed-config": fmt.Sprintf("%x", hash)})
+	enrollment.SetAnnotations(map[string]string{"ai.aenix.io/bootstrap-state": "Ready", "ai.aenix.io/bootstrap-observed-config": hex.EncodeToString(hash[:])})
 	if ready, err := s.aiBootstrapReady(ctx, enrollment, "enrollment-v1"); err != nil || !ready {
 		t.Fatalf("ready=%v %v", ready, err)
 	}
@@ -236,9 +237,12 @@ func TestAIGatewayEnforcedGeneration(t *testing.T) {
 		status              string
 		deleting, want      bool
 	}{
-		{"current", 2, 2, "True", false, true}, {"stale status", 1, 2, "True", false, false},
-		{"stale condition", 2, 1, "True", false, false}, {"denied", 2, 2, "False", false, false},
-		{"deleting", 2, 2, "True", true, false}, {"unknown", 2, 2, "Unknown", false, false},
+		{"current", 2, 2, "True", false, true},
+		{"stale status", 1, 2, "True", false, false},
+		{"stale condition", 2, 1, "True", false, false},
+		{"denied", 2, 2, "False", false, false},
+		{"deleting", 2, 2, "True", true, false},
+		{"unknown", 2, 2, "Unknown", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			o := obj(aiAPI, "AIOrganizationPolicy", "tenant-acme-prod", "default", nil)
@@ -280,7 +284,7 @@ func TestAIReadyAfterBothTiersEnforce(t *testing.T) {
 		hash := sha256.Sum256([]byte(config + "\x00"))
 		annotations := enrollment.GetAnnotations()
 		annotations["ai.aenix.io/bootstrap-state"] = "Ready"
-		annotations["ai.aenix.io/bootstrap-observed-config"] = fmt.Sprintf("%x", hash)
+		annotations["ai.aenix.io/bootstrap-observed-config"] = hex.EncodeToString(hash[:])
 		enrollment.SetAnnotations(annotations)
 		if _, err := s.r.Management.resource("v1", "configmaps", enrollment.GetNamespace()).Update(ctx, enrollment, metav1.UpdateOptions{}); err != nil {
 			t.Fatal(err)
@@ -327,7 +331,12 @@ func TestAIOrganizationPolicyWireContract(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, raw, 0600); err != nil {
+		root, err := os.OpenRoot(filepath.Dir(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer root.Close()
+		if err := root.WriteFile(filepath.Base(path), raw, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

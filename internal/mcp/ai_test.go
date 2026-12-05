@@ -3,11 +3,12 @@ package mcp
 import (
 	"context"
 	"encoding/json"
-	"github.com/tym83/aep/internal/authn"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/tym83/aep/internal/authn"
 )
 
 func TestAIToolsScopeAndProjection(t *testing.T) {
@@ -16,11 +17,11 @@ func TestAIToolsScopeAndProjection(t *testing.T) {
 	mode := "ok"
 	up := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
-		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer caller" || r.URL.Query().Get("tier") != "prod" {
+		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer caller" || r.URL.Query().Get("tier") != "prod" {
 			t.Error("invalid request")
 		}
 		if mode == "redirect" {
-			http.Redirect(w, r, "https://foreign.example", 302)
+			http.Redirect(w, r, "https://foreign.example", http.StatusFound)
 			return
 		}
 		org := "acme"

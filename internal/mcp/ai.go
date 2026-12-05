@@ -3,32 +3,93 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
+)
+
+const (
+	aiStatusField             = "status"
+	aiPhaseField              = "phase"
+	aiGenerationField         = "generation"
+	aiUsageTool               = "ai_usage"
+	modelStatusTool           = "model_status"
+	aiNameField               = "name"
+	aiNamespaceField          = "namespace"
+	aiDigestField             = "digest"
+	aiObservedGenerationField = "observedGeneration"
 )
 
 // aiEvidence uses the caller's identity, never management-cluster credentials.
 func (s *Server) aiEvidence(ctx context.Context, name string, a Args, sc scope) (Evidence, error) {
 	e := Evidence{Rows: []map[string]any{}}
+	rows, err := s.aiInventory(ctx, name, a, sc.token)
+	if err != nil {
+		return e, err
+	}
+	for _, raw := range rows {
+		row, selected, err := aiProjection(raw, name)
+		if err != nil {
+			return e, err
+		}
+		if a.Service != "" && selected != a.Service {
+			continue
+		}
+		if len(e.Rows) >= s.config.MaxRows {
+			e.Truncated = true
+			break
+		}
+		e.Rows = append(e.Rows, row)
+	}
+	return s.bounded(e), nil
+}
+
+func aiProjection(raw json.RawMessage, tool string) (map[string]any, string, error) {
+	if tool == aiUsageTool {
+		var v struct {
+			Model                                        string
+			Batch                                        bool
+			InputTokens, OutputTokens, CachedInputTokens int64
+		}
+		if json.Unmarshal(raw, &v) != nil {
+			return nil, "", errors.New("invalid AI usage")
+		}
+		// Count fields avoid the generic credential filter's token-name redaction.
+		return map[string]any{"model": v.Model, "batch": v.Batch, "inputCount": v.InputTokens, "outputCount": v.OutputTokens, "cachedInputCount": v.CachedInputTokens}, v.Model, nil
+	}
+	var v struct {
+		Name, Namespace string
+		Generation      int64
+		Status          struct {
+			Phase, Digest      string
+			ObservedGeneration int64
+		}
+	}
+	if json.Unmarshal(raw, &v) != nil {
+		return nil, "", errors.New("invalid AI model status")
+	}
+	return map[string]any{aiNameField: v.Name, aiNamespaceField: v.Namespace, aiGenerationField: v.Generation, aiStatusField: map[string]any{aiPhaseField: v.Status.Phase, aiDigestField: v.Status.Digest, aiObservedGenerationField: v.Status.ObservedGeneration}}, v.Name, nil
+}
+
+func (s *Server) aiInventory(ctx context.Context, tool string, a Args, token string) ([]json.RawMessage, error) {
 	u, err := url.Parse(s.config.AIAPIURL)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || sc.token == "" {
-		return e, fmt.Errorf("AI API HTTPS origin and caller token required")
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || token == "" {
+		return nil, errors.New("AI API HTTPS origin and caller token required")
 	}
 	resource := "models"
-	if name == "ai_usage" {
+	if tool == aiUsageTool {
 		resource = "usage"
 	}
 	u.Path = "/v1/organizations/" + url.PathEscape(a.Org) + "/ai/" + resource
 	u.RawQuery = url.Values{"tier": {a.Tier}}.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return e, fmt.Errorf("invalid AI request")
+		return nil, errors.New("invalid AI request")
 	}
-	req.Header.Set("Authorization", "Bearer "+sc.token)
+	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
 	client := http.Client{Timeout: 15 * time.Second}
 	if s.aiClient != nil {
@@ -37,73 +98,26 @@ func (s *Server) aiEvidence(ctx context.Context, name string, a Args, sc scope) 
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := client.Do(req)
 	if err != nil {
-		return e, fmt.Errorf("AI API unavailable")
+		return nil, errors.New("AI API unavailable")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return e, fmt.Errorf("AI API returned status %d", resp.StatusCode)
+		return nil, fmt.Errorf("AI API returned status %d", resp.StatusCode)
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1048577))
+	return readAIInventory(resp.Body, a)
+}
+
+func readAIInventory(r io.Reader, a Args) ([]json.RawMessage, error) {
+	raw, err := io.ReadAll(io.LimitReader(r, 1048577))
 	if err != nil || len(raw) > 1048576 {
-		return e, fmt.Errorf("AI API response exceeds limit or is unreadable")
+		return nil, errors.New("AI API response exceeds limit or is unreadable")
 	}
 	var body struct {
 		Object, Organization, Tier string
-		Data                       []map[string]json.RawMessage
+		Data                       []json.RawMessage
 	}
 	if json.Unmarshal(raw, &body) != nil || body.Object != "list" || body.Organization != a.Org || body.Tier != a.Tier || body.Data == nil {
-		return e, fmt.Errorf("invalid AI API scope or response")
+		return nil, errors.New("invalid AI API scope or response")
 	}
-	for _, item := range body.Data {
-		row := map[string]any{}
-		field := "name"
-		fields := []string{"name", "namespace", "generation"}
-		if name == "ai_usage" {
-			field = "model"
-			fields = []string{"model", "batch", "inputTokens", "outputTokens", "cachedInputTokens"}
-		}
-		var selected string
-		_ = json.Unmarshal(item[field], &selected)
-		if a.Service != "" && selected != a.Service {
-			continue
-		}
-		if len(e.Rows) >= s.config.MaxRows {
-			e.Truncated = true
-			break
-		}
-		for _, key := range fields {
-			if v, ok := item[key]; ok {
-				var x any
-				decoder := json.NewDecoder(strings.NewReader(string(v)))
-				decoder.UseNumber()
-				if decoder.Decode(&x) != nil {
-					return e, fmt.Errorf("invalid AI field")
-				}
-				outputKey := key
-				if name == "ai_usage" {
-					outputKey = strings.ReplaceAll(strings.ReplaceAll(key, "Tokens", "Count"), "tokens", "count")
-				}
-				row[outputKey] = x
-			}
-		}
-		if name == "model_status" {
-			status := map[string]json.RawMessage{}
-			_ = json.Unmarshal(item["status"], &status)
-			safe := map[string]any{}
-			for _, key := range []string{"phase", "digest", "observedGeneration"} {
-				if v, ok := status[key]; ok {
-					var x any
-					decoder := json.NewDecoder(strings.NewReader(string(v)))
-					decoder.UseNumber()
-					if decoder.Decode(&x) != nil {
-						return e, fmt.Errorf("invalid model status")
-					}
-					safe[key] = x
-				}
-			}
-			row["status"] = safe
-		}
-		e.Rows = append(e.Rows, row)
-	}
-	return s.bounded(e), nil
+	return body.Data, nil
 }

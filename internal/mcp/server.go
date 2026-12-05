@@ -24,6 +24,13 @@ import (
 
 var organizations = schema.GroupVersionResource{Group: "aep.aenix.io", Version: "v1alpha1", Resource: "organizations"}
 
+const (
+	clusterHealthTool       = "cluster_health"
+	infraChangesTool        = "infra_changes"
+	managedServiceStateTool = "managed_service_state"
+	quotaDenialsTool        = "quota_and_denials"
+)
+
 type Config struct {
 	RedactPatterns                       []string
 	MaxRows, MaxBytes, RequestsPerMinute int
@@ -88,7 +95,7 @@ func New(c dynamic.Interface, v authn.Verifier, cfg Config) (*Server, error) {
 }
 func (s *Server) Handler() http.Handler {
 	server := sdk.NewServer(&sdk.Implementation{Name: "cozystack-mcp", Version: "0.1.0"}, nil)
-	for _, name := range []string{"infra_changes", "managed_service_state", "cluster_health", "quota_and_denials", "ai_usage", "model_status"} {
+	for _, name := range []string{infraChangesTool, managedServiceStateTool, clusterHealthTool, quotaDenialsTool, aiUsageTool, modelStatusTool} {
 		sdk.AddTool(server, &sdk.Tool{Name: name, Description: descriptions[name], Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}}, func(ctx context.Context, _ *sdk.CallToolRequest, a Args) (*sdk.CallToolResult, Evidence, error) {
 			out, err := s.query(ctx, name, a)
 			return nil, out, err
@@ -129,8 +136,8 @@ func (s *Server) Handler() http.Handler {
 }
 
 var descriptions = map[string]string{
-	"ai_usage":              "Read current-month token totals from the organization API; no key material.",
-	"model_status":          "Read model lifecycle status in an organization tier; service optionally selects an exact model name.",
+	aiUsageTool:             "Read current-month token totals from the organization API; no key material.",
+	modelStatusTool:         "Read model lifecycle status in an organization tier; service optionally selects an exact model name.",
 	"infra_changes":         "Infrastructure release history and events, newest first. since/until are RFC3339; default last 24 hours. Historical specs are not stored in HelmRelease status.",
 	"managed_service_state": "Service evidence; service is tier/kind/name, e.g. nonprod/Postgres/orders. Name is an exact application name or an OpenChoreo resource name; matches include project/environment. Includes conditions, bridge references, backups and optional PVC usage.",
 	"cluster_health":        "Tenant control plane, VM and node-group conditions and quotas. tier is required. Physical host data is never exposed.",
