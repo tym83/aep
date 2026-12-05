@@ -117,7 +117,7 @@ func TestKubeBenchJobMatchesAdmissionGuard(t *testing.T) {
 	if values.Scanner.Namespace != ScanningNamespace || values.Scanner.OperatorUsername != "system:serviceaccount:aep-system:aep-operator" {
 		t.Fatal(values.Scanner)
 	}
-	job, err := KubeBenchJob(organization(), Options{}, compliance.RunID("nonprod", time.Now()), "node-a", DefaultCISBenchmark)
+	job, err := KubeBenchJob(organization(), Options{}, compliance.RunID("nonprod", time.Now()), "node-a", DefaultCISBenchmark, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,5 +387,36 @@ func TestCISDueRetriesFailedRunSooner(t *testing.T) {
 	}
 	if cisDue(prev(compliance.StateFailed, 30*time.Minute), spec, now) {
 		t.Fatal("a failed run is not retried before an hour")
+	}
+}
+
+func TestKubeBenchJobSkipsSystemdPathsOnTalos(t *testing.T) {
+	paths := func(talos bool) []string {
+		job, err := KubeBenchJob(organization(), Options{}, compliance.RunID("nonprod", time.Now()), "node-a", DefaultCISBenchmark, talos)
+		if err != nil {
+			t.Fatal(err)
+		}
+		vols, _, _ := unstructured.NestedSlice(job.Object, "spec", "template", "spec", "volumes")
+		out := []string{}
+		for _, v := range vols {
+			p, _, _ := unstructured.NestedString(v.(map[string]any), "hostPath", "path")
+			out = append(out, p)
+		}
+		return out
+	}
+	if got := paths(false); !slices.Contains(got, "/etc/systemd") || len(got) != len(kubeBenchHostPaths) {
+		t.Fatal(got)
+	}
+	got := paths(true)
+	for _, p := range []string{"/etc/systemd", "/lib/systemd", "/usr/bin"} {
+		if slices.Contains(got, p) {
+			t.Fatalf("talos job mounts %s: %v", p, got)
+		}
+	}
+	if !slices.Contains(got, "/var/lib/kubelet") || !slices.Contains(got, "/etc/kubernetes") {
+		t.Fatal(got)
+	}
+	if !talosNode(corev1.Node{Status: corev1.NodeStatus{NodeInfo: corev1.NodeSystemInfo{OSImage: "Talos (v1.13.6)"}}}) || talosNode(corev1.Node{Status: corev1.NodeStatus{NodeInfo: corev1.NodeSystemInfo{OSImage: "Ubuntu 24.04 LTS"}}}) {
+		t.Fatal("talos detection")
 	}
 }
