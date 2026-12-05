@@ -1,48 +1,72 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/client-go/dynamic/fake"
 )
 
 func TestAIToolsScopeAndProjection(t *testing.T) {
 	s := fixture(t)
-	c := fake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
-		resource("ai.aenix.io", "v1alpha1", "models"):        "ModelList",
-		resource("ai.aenix.io", "v1alpha1", "usagepolicies"): "UsagePolicyList",
-	}, object("ai.aenix.io/v1alpha1", "Model", "tenant-acme-prod", "llama", map[string]any{
-		"spec": map[string]any{"secret": "private"}, "status": map[string]any{"phase": "Ready", "key": "secret-material"},
-	}), object("ai.aenix.io/v1alpha1", "Model", "tenant-other-prod", "foreign", nil),
-		object("ai.aenix.io/v1alpha1", "UsagePolicy", "tenant-acme-prod", "default", map[string]any{
-			"spec": map[string]any{"currency": "USD"}, "status": map[string]any{"spent": "12.50", "state": "OK"},
-		}))
-	s.Client = c
+	calls := 0
+	mode := "ok"
+	up := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer caller" || r.URL.Query().Get("tier") != "prod" {
+			t.Error("invalid request")
+		}
+		if mode == "redirect" {
+			http.Redirect(w, r, "https://foreign.example", 302)
+			return
+		}
+		org := "acme"
+		if mode == "foreign" {
+			org = "other"
+		}
+		data := []any{map[string]any{"name": "llama", "status": map[string]any{"phase": "Ready", "key": "secret-material"}, "spec": "private"}}
+		if strings.HasSuffix(r.URL.Path, "/usage") {
+			data = []any{map[string]any{"model": "llama", "inputTokens": 9223372036854775807, "outputTokens": 2, "secret": "private"}}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "organization": org, "tier": "prod", "data": data})
+	}))
+	defer up.Close()
+	s.config.AIAPIURL = up.URL
+	s.aiClient = up.Client()
+	ctx := context.WithValue(context.Background(), contextKey{}, scope{org: "acme", tiers: []string{"prod"}, token: "caller"})
 	for _, name := range []string{"ai_usage", "model_status"} {
 		for _, args := range []Args{{Org: "other", Tier: "prod"}, {Org: "acme", Tier: "../prod"}, {Org: "acme"}} {
-			c.ClearActions()
-			if _, err := s.query(scoped(), name, args); err == nil || len(c.Actions()) != 0 {
-				t.Fatal("invalid scope accessed backend")
+			before := calls
+			if _, err := s.query(ctx, name, args); err == nil || calls != before {
+				t.Fatal("invalid scope accessed upstream")
 			}
 		}
-		out, err := s.query(scoped(), name, Args{Org: "acme", Tier: "prod"})
+		out, err := s.query(ctx, name, Args{Org: "acme", Tier: "prod"})
 		if err != nil || len(out.Rows) != 1 {
-			t.Fatalf("%s: %+v %v", name, out, err)
+			t.Fatalf("%+v %v", out, err)
 		}
 		b, _ := json.Marshal(out)
-		for _, secret := range []string{"private", "secret-material", "foreign"} {
-			if strings.Contains(string(b), secret) {
-				t.Fatal("unsafe projection")
-			}
+		if strings.Contains(string(b), "private") || strings.Contains(string(b), "secret-material") {
+			t.Fatal(string(b))
 		}
-		for _, a := range c.Actions() {
-			if a.GetVerb() != "list" || a.GetNamespace() != "tenant-acme-prod" {
-				t.Fatal("unsafe action")
-			}
+		if name == "ai_usage" && !strings.Contains(string(b), "9223372036854775807") {
+			t.Fatal("lost integer precision")
 		}
+		out, err = s.query(ctx, name, Args{Org: "acme", Tier: "prod", Service: "other"})
+		if err != nil || len(out.Rows) != 0 {
+			t.Fatal("model filter failed")
+		}
+	}
+	for _, m := range []string{"redirect", "foreign"} {
+		mode = m
+		if _, err := s.query(ctx, "model_status", Args{Org: "acme", Tier: "prod"}); err == nil {
+			t.Fatal(m)
+		}
+	}
+	s.config.AIAPIURL = "http://insecure"
+	if _, err := s.query(ctx, "model_status", Args{Org: "acme", Tier: "prod"}); err == nil {
+		t.Fatal("HTTP accepted")
 	}
 }

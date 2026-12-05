@@ -54,7 +54,7 @@ rules:
     resources: [ratecards]
     verbs: [get, list]
   - apiGroups: [ai.aenix.io]
-    resources: [usagepolicies]
+    resources: [usagepolicies, aiorganizationpolicies]
     verbs: [get, create, patch]
   - apiGroups: [ai.aenix.io]
     resources: [apikeys]

@@ -37,7 +37,7 @@ func (s *suite) matrix() {
 				s.t.Run(role+"/"+name+"/"+s.c.Organizations[target].Name, func(t *testing.T) {
 					x := *s
 					x.t = t
-					if a.Endpoint == "ai" && x.c.AI == nil {
+					if strings.HasPrefix(a.Endpoint, "ai") && x.c.AI == nil {
 						t.Skip("AI contract adapter and fixtures are not configured")
 					}
 
@@ -69,10 +69,17 @@ func (s *suite) matrix() {
 							expected = []int{401, 403}
 						}
 					}
+					// Public inventory is read-only and rejects unknown paths before authentication.
+					if strings.HasPrefix(name, "ai-public-write-") {
+						expected = []int{405}
+					}
+					if name == "ai-read-key-material" || name == "ai-read-content-without-grant" {
+						expected = []int{404}
+					}
 					unique := x.name("cell")
 					body := x.expand(a.Body, target, unique)
 					path := x.expand(a.Path, target, unique).(string)
-					if a.Endpoint == "ai" {
+					if strings.HasPrefix(a.Endpoint, "ai") {
 						path, body = x.aiMatrixFixture(a, target, unique, path, body)
 					}
 

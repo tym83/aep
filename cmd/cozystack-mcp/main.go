@@ -29,6 +29,7 @@ func run() error {
 	key := flag.String("tls-key", "", "TLS key")
 	plain := flag.Bool("tls-termination-proxy", false, "Allow HTTP behind a trusted TLS termination proxy")
 	cfg := mcp.Config{}
+	flag.StringVar(&cfg.AIAPIURL, "ai-api-url", "", "Public HTTPS cozyai organization API origin")
 	flag.IntVar(&cfg.MaxRows, "max-rows", 100, "Maximum evidence rows")
 	flag.IntVar(&cfg.MaxBytes, "max-bytes", 65536, "Maximum evidence JSON bytes")
 	flag.IntVar(&cfg.RequestsPerMinute, "requests-per-minute", 60, "Per-token request limit")

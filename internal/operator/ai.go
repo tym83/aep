@@ -18,10 +18,7 @@ import (
 const AICondition = "AIReady"
 const aiAPI = "ai.aenix.io/v1alpha1"
 
-// ai delivers the supported cozyai budget contract. GPUClass is a shared
-// hardware catalog, not a per-tenant budget. Until cozyai exposes a consumer
-// for the remaining organization policy, keep readiness pending rather than
-// claim that storing the desired settings enforces them.
+// ai publishes tier policy; only the gateway can acknowledge enforcement.
 func (s *session) ai(ctx context.Context) error {
 	if s.o.Spec.AI == nil {
 		return nil
@@ -37,7 +34,7 @@ func (s *session) ai(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("AI currency: %w", err)
 	}
-	var bootstrapPending []string
+	var bootstrapPending, gatewayPending []string
 	for _, tier := range Tiers(s.o) {
 		policy, enabled := s.o.Spec.AI.Tiers[tier]
 		if !enabled {
@@ -81,30 +78,27 @@ func (s *session) ai(ctx context.Context) error {
 		if err := s.r.Management.apply(ctx, s.o, "usagepolicies", usage); err != nil {
 			return fmt.Errorf("AI tier %s usage policy: %w", tier, err)
 		}
-		// Store a versioned desired-state snapshot, without presenting this as a
-		// gateway resource. No credentials or runtime state belong in this object.
-		desired := struct {
-			Version      string      `json:"version"`
-			Organization string      `json:"organization"`
-			Tier         string      `json:"tier"`
-			Policy       *api.AISpec `json:"policy"`
-		}{"aep.ai/v1", s.o.Name, tier, s.o.Spec.AI.DeepCopy()}
-		desired.Policy.Tiers = map[string]api.AITierSpec{tier: policy}
-		data, err := json.Marshal(desired)
+		settings := obj(aiAPI, "AIOrganizationPolicy", ns, "default", aiGatewaySpec(s.o.Spec.AI, policy))
+		settings.SetAnnotations(map[string]string{"ai.aenix.io/managed-by": "gitops"})
+		if err := s.r.Management.apply(ctx, s.o, "aiorganizationpolicies", settings); err != nil {
+			return fmt.Errorf("AI tier %s gateway policy: %w", tier, err)
+		}
+		observedPolicy, err := s.r.Management.get(ctx, aiAPI, "aiorganizationpolicies", ns, "default")
 		if err != nil {
 			return err
 		}
-		settings := obj("v1", "ConfigMap", ns, "aep-ai-desired", nil)
-		settings.Object["data"] = M{"policy.json": string(data)}
-		settings.SetAnnotations(map[string]string{"ai.aenix.io/managed-by": "gitops"})
-		if err := s.r.Management.apply(ctx, s.o, "configmaps", settings); err != nil {
-			return fmt.Errorf("AI tier %s desired settings: %w", tier, err)
+		if !aiGatewayEnforced(observedPolicy) {
+			gatewayPending = append(gatewayPending, tier)
 		}
+
 	}
 	if len(bootstrapPending) > 0 {
-		return pending("Waiting for cozyai GPU bootstrap in tiers %v; gateway organization-policy integration is not available", bootstrapPending)
+		return pending("Waiting for cozyai GPU bootstrap in tiers %v", bootstrapPending)
 	}
-	return pending("GPU bootstrap and token budgets delivered; gateway organization-policy integration is not available")
+	if len(gatewayPending) > 0 {
+		return pending("Waiting for cozyai gateway enforcement in tiers %v", gatewayPending)
+	}
+	return nil
 }
 
 func (s *session) aiMessage() string {
@@ -143,4 +137,51 @@ func (s *session) aiBootstrapReady(ctx context.Context, enrollment *unstructured
 	}
 	digest := sha256.Sum256([]byte(config + "\x00" + raw))
 	return enrollment.GetAnnotations()["ai.aenix.io/bootstrap-state"] == "Ready" && enrollment.GetAnnotations()["ai.aenix.io/bootstrap-observed-config"] == fmt.Sprintf("%x", digest), nil
+}
+
+func aiGatewaySpec(a *api.AISpec, tier api.AITierSpec) M {
+	risk := tier.Models.MaxRiskClass
+	if risk == "" {
+		risk = "minimal"
+	}
+	logging := a.ContentLogging
+	if logging == "" {
+		logging = "off"
+	}
+	names := []any{}
+	for _, name := range tier.Models.Allowed {
+		names = append(names, name)
+	}
+	providers := []any{}
+	// Legacy provider names grant only public-data routing, never a wider classification.
+	for _, name := range a.ExternalProviders {
+		providers = append(providers, M{"name": name, "maxDataClassification": "public"})
+	}
+	spec := M{"allowedModels": M{"names": names}, "modelRequirements": M{"requireApproved": tier.Models.RequireApproved, "requireSigned": tier.Models.RequireSigned, "maxRiskClass": risk}, "contentLogging": logging, "dedicatedGateway": a.DedicatedGateway, "externalProviders": providers}
+	if a.Guardrails.Policy != "" {
+		mode := a.Guardrails.FailMode
+		if mode == "" {
+			mode = "closed"
+		}
+		spec["guardrails"] = M{"policy": a.Guardrails.Policy, "failMode": mode}
+	}
+	return spec
+}
+
+func aiGatewayEnforced(o *unstructured.Unstructured) bool {
+	if o.GetDeletionTimestamp() != nil || o.GetGeneration() < 1 {
+		return false
+	}
+	observed, _, _ := unstructured.NestedInt64(o.Object, "status", "observedGeneration")
+	if observed != o.GetGeneration() {
+		return false
+	}
+	conditions, _, _ := unstructured.NestedSlice(o.Object, "status", "conditions")
+	for _, raw := range conditions {
+		c, ok := raw.(map[string]any)
+		if ok && c["type"] == "Enforced" {
+			return c["status"] == "True" && c["observedGeneration"] == o.GetGeneration()
+		}
+	}
+	return false
 }

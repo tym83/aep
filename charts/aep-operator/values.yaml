@@ -157,6 +157,7 @@ alerting:
   trustedServiceAccounts: []
 
 # Public HTTPS cozyai gateway base URL; empty disables LLM claims.
+# Optional {org}/{tier} placeholders route claims to dedicated tier ingresses.
 aiGatewayURL: ""
 
 # Namespace containing cozyai bootstrap defaults and tier enrollments.

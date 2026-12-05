@@ -15,6 +15,8 @@ maxRows: 100
 maxBytes: 65536
 requestsPerMinute: 60
 metricsQueryUrlTemplate: ""
+# Public cozyai HTTPS origin; forwards the authenticated caller token.
+aiApiUrl: ""
 redactPatterns: []
 # Deprecated for RBAC; removed in the next release. The AEP operator binds
 # ClusterRole aep-system-<release>-tenant in every tier namespace of every
@@ -28,8 +30,8 @@ organizations: []
 rbac:
   # Only these fixed, documented resource names can be granted. Disable absent CRDs.
   kinds:
-    models: true
-    usagepolicies: true
+    models: false
+    usagepolicies: false
     postgreses: true
     redises: true
     kuberneteses: true

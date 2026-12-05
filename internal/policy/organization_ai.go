@@ -33,8 +33,34 @@ func ValidateOrganizationAI(o *api.Organization) error {
 	if !slices.Contains([]string{"", "closed", "open"}, a.Guardrails.FailMode) {
 		return fmt.Errorf("ai.guardrails.failMode must be closed or open")
 	}
+	if a.ContentLogging != "" && a.ContentLogging != "off" && a.Guardrails.Policy == "" {
+		return fmt.Errorf("ai.contentLogging requires a named guardrails policy")
+	}
+	if a.Guardrails.Policy != "" && len(validation.IsDNS1123Subdomain(a.Guardrails.Policy)) != 0 {
+		return fmt.Errorf("ai.guardrails.policy must be a Kubernetes name")
+	}
+	if len(a.ExternalProviders) > 32 {
+		return fmt.Errorf("ai.externalProviders supports at most 32 names")
+	}
+	seen := map[string]bool{}
+	for _, name := range a.ExternalProviders {
+		if name == "" || len(name) > 253 || seen[name] {
+			return fmt.Errorf("ai.externalProviders requires unique nonempty names of at most 253 characters")
+		}
+		seen[name] = true
+	}
 	for _, tier := range slices.Sorted(maps.Keys(a.Tiers)) {
 		t := a.Tiers[tier]
+		if len(t.Models.Allowed) > 256 {
+			return fmt.Errorf("AI tier %s supports at most 256 model names", tier)
+		}
+		seenModels := map[string]bool{}
+		for _, name := range t.Models.Allowed {
+			if len(validation.IsDNS1123Subdomain(name)) != 0 || seenModels[name] {
+				return fmt.Errorf("AI tier %s requires unique Kubernetes model names", tier)
+			}
+			seenModels[name] = true
+		}
 		if len(t.GPU) > 16 {
 			return fmt.Errorf("AI tier %s has %d GPU classes; bootstrap supports at most 16", tier, len(t.GPU))
 		}
@@ -45,7 +71,7 @@ func ValidateOrganizationAI(o *api.Organization) error {
 		if !aiAmount.MatchString(t.TokensMonthly) {
 			return fmt.Errorf("ai tier %s tokensMonthly must be a nonnegative decimal amount", tier)
 		}
-		if !slices.Contains([]string{"", "minimal", "limited", "high", "unacceptable"}, t.Models.MaxRiskClass) {
+		if !slices.Contains([]string{"", "minimal", "limited", "high"}, t.Models.MaxRiskClass) {
 			return fmt.Errorf("ai tier %s has invalid maxRiskClass", tier)
 		}
 		available := int64(0)

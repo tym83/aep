@@ -28,10 +28,12 @@ type Config struct {
 	RedactPatterns                       []string
 	MaxRows, MaxBytes, RequestsPerMinute int
 	MetricsURL                           string
+	AIAPIURL                             string
 }
 type Server struct {
 	redactPatterns []*regexp.Regexp
 	Client         dynamic.Interface
+	aiClient       *http.Client
 	verifier       authn.Verifier
 	config         Config
 	mu             sync.Mutex
@@ -44,6 +46,7 @@ type bucket struct {
 type scope struct {
 	org   string
 	tiers []string
+	token string
 }
 type contextKey struct{}
 type Args struct {
@@ -118,13 +121,14 @@ func (s *Server) Handler() http.Handler {
 			http.Error(w, "token must identify exactly one organization", 403)
 			return
 		}
+		sc.token = raw
 		r.Body = http.MaxBytesReader(w, r.Body, 65536)
 		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), contextKey{}, sc)))
 	})
 }
 
 var descriptions = map[string]string{
-	"ai_usage":              "Read tier AI usage policy status and monthly budget; no key material.",
+	"ai_usage":              "Read current-month token totals from the organization API; no key material.",
 	"model_status":          "Read model lifecycle status in an organization tier; service optionally selects an exact model name.",
 	"infra_changes":         "Infrastructure release history and events, newest first. since/until are RFC3339; default last 24 hours. Historical specs are not stored in HelmRelease status.",
 	"managed_service_state": "Service evidence; service is tier/kind/name, e.g. nonprod/Postgres/orders. Name is an exact application name or an OpenChoreo resource name; matches include project/environment. Includes conditions, bridge references, backups and optional PVC usage.",

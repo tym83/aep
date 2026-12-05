@@ -69,6 +69,10 @@ export function createRouter(options: {
     }
     res.setHeader('Cache-Control', 'no-store');
     try {
+      if (ai) {
+        const origin = new URL(options.aiApiUrl!);
+        if (origin.protocol !== 'https:' || origin.username || origin.password || origin.search || origin.hash || (origin.pathname !== '/' && origin.pathname !== '')) throw new Error('Invalid AI origin');
+      }
       const upstream = await request(
         `${(ai
           ? options.aiApiUrl!
@@ -103,11 +107,16 @@ export function createRouter(options: {
       );
       if (ai && upstream.ok) {
         const body = await upstream.json();
-        if (!Array.isArray(body.items)) throw new Error('Invalid AI response');
+        if (
+          body.object !== 'list' ||
+          body.organization !== req.path.split('/')[3] ||
+          body.tier !== aiTier ||
+          !Array.isArray(body.data)
+        ) throw new Error('Invalid AI response');
         // Project only presentation fields. Never pass key material or free-form
         // specs from an upstream response to the browser.
         res.status(upstream.status).json({
-          items: body.items.map((item: any) => ({
+          items: body.data.map((item: any) => ({
             metadata: { name: String(item.metadata?.name ?? item.name ?? '') },
             status: {
               phase:
@@ -117,6 +126,14 @@ export function createRouter(options: {
               state:
                 typeof item.status?.state === 'string'
                   ? item.status.state
+                  : req.path.endsWith('/keys')
+                  ? item.revokedAt
+                    ? 'Revoked'
+                    : item.expiresAt && Date.parse(item.expiresAt) <= Date.now()
+                    ? 'Expired'
+                    : 'Active'
+                  : typeof item.status?.riskClass === 'string'
+                  ? item.status.riskClass
                   : undefined,
             },
           })),
