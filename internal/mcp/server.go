@@ -44,9 +44,10 @@ type bucket struct {
 	touched time.Time
 }
 type scope struct {
-	org   string
-	tiers []string
-	token string
+	org    string
+	tiers  []string
+	token  string
+	aiOnly bool
 }
 type contextKey struct{}
 type Args struct {
@@ -166,6 +167,7 @@ func (s *Server) resolve(ctx context.Context, id *authn.Identity) (scope, error)
 		return scope{}, fmt.Errorf("organization registry exceeds limit")
 	}
 	memberships := authn.Memberships(id.Groups, []string{"developer", "platform", "admin", "auditor"})
+	aiMemberships := authn.Memberships(id.Groups, []string{"approver", "finance"})
 	matches := map[string]scope{}
 	for _, o := range list.Items {
 		name := o.GetName()
@@ -173,12 +175,12 @@ func (s *Server) resolve(ctx context.Context, id *authn.Identity) (scope, error)
 			continue
 		}
 		matched := id.ClientID == "aep-"+name+"-sre-agent" || len(memberships[name]) > 0
-		if matched {
+		if matched || len(aiMemberships[name]) > 0 {
 			var org api.Organization
 			if err := runtime.DefaultUnstructuredConverter.FromUnstructured(o.Object, &org); err != nil {
 				continue
 			}
-			sc := scope{org: name, tiers: operator.Tiers(&org)}
+			sc := scope{org: name, tiers: operator.Tiers(&org), aiOnly: !matched}
 			matches[name] = sc
 		}
 	}

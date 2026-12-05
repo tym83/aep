@@ -93,7 +93,7 @@ func project(o unstructured.Unstructured) map[string]any {
 func (s *Server) query(ctx context.Context, name string, a Args) (Evidence, error) {
 	e := Evidence{Rows: []map[string]any{}}
 	sc, ok := ctx.Value(contextKey{}).(scope)
-	if !ok || sc.org != a.Org {
+	if !ok || sc.org != a.Org || (sc.aiOnly && name != "ai_usage" && name != "model_status") {
 		return e, fmt.Errorf("organization mismatch")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)

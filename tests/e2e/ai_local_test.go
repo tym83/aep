@@ -98,6 +98,10 @@ func TestAIConfigRequiresFixturesAndHTTPS(t *testing.T) {
 	}
 	c.Endpoints["ai"] = "https://ai.example"
 	if err := validateAIConfig(c); err == nil {
+		t.Fatal("Kubernetes endpoint optional")
+	}
+	c.Endpoints["aiKubernetes"] = "https://management.example"
+	if err := validateAIConfig(c); err == nil {
 		t.Fatal("cleanup credential optional")
 	}
 	c.ManagementKubeconfig = "management.yaml"

@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"github.com/tym83/aep/internal/authn"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -68,5 +69,19 @@ func TestAIToolsScopeAndProjection(t *testing.T) {
 	s.config.AIAPIURL = "http://insecure"
 	if _, err := s.query(ctx, "model_status", Args{Org: "acme", Tier: "prod"}); err == nil {
 		t.Fatal("HTTP accepted")
+	}
+}
+
+func TestAIMembershipsDoNotGrantInfrastructureReads(t *testing.T) {
+	s := fixture(t)
+	for _, role := range []string{"finance", "approver"} {
+		sc, err := s.resolve(context.Background(), &authn.Identity{Groups: []string{"/aep-acme-" + role}})
+		if err != nil || !sc.aiOnly {
+			t.Fatalf("%s: %+v %v", role, sc, err)
+		}
+		ctx := context.WithValue(context.Background(), contextKey{}, sc)
+		if _, err := s.query(ctx, "cluster_health", Args{Org: "acme", Tier: "prod"}); err == nil {
+			t.Fatal("AI membership granted infrastructure access")
+		}
 	}
 }

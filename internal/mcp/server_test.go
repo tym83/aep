@@ -223,7 +223,7 @@ func TestRCARolesAndInvalidOrganizations(t *testing.T) {
 	for _, role := range []string{"developer", "platform", "admin", "auditor", "finance", "approver", "breakglass", "unknown", "developer-extra"} {
 		for _, prefix := range []string{"", "/"} {
 			_, err := s.resolve(context.Background(), &authn.Identity{Groups: []string{prefix + "aep-acme-" + role}})
-			allowed := role == "developer" || role == "platform" || role == "admin" || role == "auditor"
+			allowed := role == "developer" || role == "platform" || role == "admin" || role == "auditor" || role == "finance" || role == "approver"
 			if (err == nil) != allowed {
 				t.Errorf("%s%s: %v", prefix, role, err)
 			}
