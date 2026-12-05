@@ -22,11 +22,11 @@ func TestAIMatrixContract(t *testing.T) {
 	for _, resource := range []string{"models", "endpoints", "keys"} {
 		for _, tier := range []string{"nonprod", "prod"} {
 			read, ok := m.Actions["ai-read-"+resource+"-"+tier]
-			if !ok || read.Endpoint != "ai" || !contains(read.Allow, "auditor") {
+			if !ok || read.Endpoint != "ai" || contains(read.Allow, "auditor") || !contains(read.Allow, "developer") {
 				t.Fatal("missing AI read coverage")
 			}
 			create, ok := m.Actions["ai-create-"+resource+"-"+tier]
-			if !ok || create.Fixture != "ai-"+resource {
+			if !ok || create.Fixture != "ai-"+resource || create.Endpoint != "aiKubernetes" {
 				t.Fatal("missing executable creation fixture")
 			}
 			if tier == "prod" && len(create.Allow) != 0 {
@@ -97,6 +97,10 @@ func TestAIConfigRequiresFixturesAndHTTPS(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Endpoints["ai"] = "https://ai.example"
+	if err := validateAIConfig(c); err == nil {
+		t.Fatal("Kubernetes endpoint optional")
+	}
+	c.Endpoints["aiKubernetes"] = "https://management.example"
 	if err := validateAIConfig(c); err == nil {
 		t.Fatal("cleanup credential optional")
 	}

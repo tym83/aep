@@ -32,6 +32,10 @@ func validateAIConfig(c config) error {
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return fmt.Errorf("AI acceptance requires a public HTTPS adapter endpoint")
 	}
+	kube, err := url.Parse(c.Endpoints["aiKubernetes"])
+	if err != nil || kube.Scheme != "https" || kube.Host == "" || kube.User != nil || kube.RawQuery != "" || kube.Fragment != "" {
+		return fmt.Errorf("AI creation probes require a public HTTPS Kubernetes API endpoint")
+	}
 	if c.ManagementKubeconfig == "" {
 		return fmt.Errorf("AI acceptance requires management kubeconfig for exact run-owned cleanup")
 	}
@@ -64,7 +68,7 @@ func (s *suite) aiMatrixFixture(a action, org int, name, path string, body any) 
 	}
 	spec := s.expand(s.c.AI.Specs[resource], org, name).(map[string]any)
 	tier := "nonprod"
-	if strings.Contains(path, "tier=prod") {
+	if strings.Contains(path, "tier=prod") || strings.Contains(path, "-prod/") {
 		tier = "prod"
 	}
 	namespace := "tenant-" + s.c.Organizations[org].Name + "-" + tier

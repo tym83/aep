@@ -40,6 +40,9 @@ spec:
             - --max-rows={{ int .Values.maxRows }}
             - --max-bytes={{ int .Values.maxBytes }}
             - --requests-per-minute={{ int .Values.requestsPerMinute }}
+            {{- with .Values.aiApiUrl }}
+            - {{ printf "--ai-api-url=%s" . | quote }}
+            {{- end }}
             {{- with .Values.metricsQueryUrlTemplate }}
             - {{ printf "--metrics-query-url-template=%s" . | quote }}
             {{- end }}

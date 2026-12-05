@@ -37,3 +37,35 @@ func TestLLMPolicy(t *testing.T) {
 		})
 	}
 }
+
+func TestOrganizationGatewayValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*api.AISpec)
+	}{
+		{"logging without guard", func(a *api.AISpec) { a.ContentLogging = "hashed" }},
+		{"unacceptable risk", func(a *api.AISpec) {
+			v := a.Tiers["nonprod"]
+			v.Models.MaxRiskClass = "unacceptable"
+			a.Tiers["nonprod"] = v
+		}},
+		{"duplicate providers", func(a *api.AISpec) { a.ExternalProviders = []string{"p", "p"} }},
+		{"invalid guard", func(a *api.AISpec) { a.Guardrails.Policy = "../escape" }},
+		{"duplicate models", func(a *api.AISpec) {
+			v := a.Tiers["nonprod"]
+			v.Models.Allowed = []string{"m", "m"}
+			a.Tiers["nonprod"] = v
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := &api.Organization{Spec: api.OrganizationSpec{Profile: "small", Quotas: api.Quotas{"cpu": "1", "memory": "1Gi"}, AI: &api.AISpec{Tiers: map[string]api.AITierSpec{"nonprod": {TokensMonthly: "1"}}}}}
+			if err := ValidateOrganizationAI(o); err != nil {
+				t.Fatal(err)
+			}
+			tc.mutate(o.Spec.AI)
+			if ValidateOrganizationAI(o) == nil {
+				t.Fatal("invalid policy accepted")
+			}
+		})
+	}
+}

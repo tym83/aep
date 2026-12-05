@@ -93,7 +93,7 @@ func project(o unstructured.Unstructured) map[string]any {
 func (s *Server) query(ctx context.Context, name string, a Args) (Evidence, error) {
 	e := Evidence{Rows: []map[string]any{}}
 	sc, ok := ctx.Value(contextKey{}).(scope)
-	if !ok || sc.org != a.Org {
+	if !ok || sc.org != a.Org || (sc.aiOnly && name != aiUsageTool && name != modelStatusTool) {
 		return e, fmt.Errorf("organization mismatch")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -107,32 +107,14 @@ func (s *Server) query(ctx context.Context, name string, a Args) (Evidence, erro
 		return false
 	}
 	switch name {
-	case "ai_usage", "model_status":
+	case aiUsageTool, modelStatusTool:
 		if !tierOK(a.Tier) {
 			return e, fmt.Errorf("a valid tier is required")
 		}
 		if a.Service != "" && len(validation.IsDNS1123Subdomain(a.Service)) != 0 {
 			return e, fmt.Errorf("invalid model name")
 		}
-		r := "models"
-		if name == "ai_usage" {
-			r = "usagepolicies"
-		}
-		for _, o := range s.list(ctx, &e, resource("ai.aenix.io", "v1alpha1", r), operator.TenantNamespace(sc.org, a.Tier)) {
-			if a.Service != "" && o.GetName() != a.Service {
-				continue
-			}
-			row := project(o)
-			status := row["status"].(map[string]any)
-			if name == "ai_usage" {
-				for _, k := range []string{"state", "spent", "balance", "periodStart", "evaluatedAt", "projectedBurnPerHour"} {
-					status[k] = value(o.Object, "status", k)
-				}
-				row["currency"] = value(o.Object, "spec", "currency")
-				row["budget"] = value(o.Object, "spec", "budget")
-			}
-			e.Rows = append(e.Rows, row)
-		}
+		return s.aiEvidence(ctx, name, a, sc)
 	case "infra_changes", "quota_and_denials":
 		until := time.Now().UTC()
 		since := until.Add(-24 * time.Hour)

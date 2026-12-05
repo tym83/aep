@@ -27,7 +27,7 @@ func TestAIBudgetApplyPreservesPolicyAndRemovesClasses(t *testing.T) {
 	cr := budgetRequest()
 	scheme := runtime.NewScheme()
 	_ = api.AddToScheme(scheme)
-	org := &api.Organization{ObjectMeta: metav1.ObjectMeta{Name: "acme", UID: "org-uid"}, Spec: api.OrganizationSpec{Profile: "standard", Quotas: api.Quotas{"cpu": "2", "memory": "4Gi", "gpu": "4"}, AI: &api.AISpec{ContentLogging: "hashed", Tiers: map[string]api.AITierSpec{"prod": {GPU: map[string]int64{"a100": 1, "h100": 1}, TokensMonthly: "10", Models: api.AIModels{RequireSigned: true}}}}}}
+	org := &api.Organization{ObjectMeta: metav1.ObjectMeta{Name: "acme", UID: "org-uid"}, Spec: api.OrganizationSpec{Profile: "standard", Quotas: api.Quotas{"cpu": "2", "memory": "4Gi", "gpu": "4"}, AI: &api.AISpec{ContentLogging: "hashed", Guardrails: api.AIGuardrails{Policy: "bank"}, Tiers: map[string]api.AITierSpec{"prod": {GPU: map[string]int64{"a100": 1, "h100": 1}, TokensMonthly: "10", Models: api.AIModels{RequireSigned: true}}}}}}
 	patches := 0
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(org).WithInterceptorFuncs(interceptor.Funcs{Patch: func(ctx context.Context, c client.WithWatch, o client.Object, p client.Patch, opts ...client.PatchOption) error {
 		options := &client.PatchOptions{}

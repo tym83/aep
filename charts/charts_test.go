@@ -321,7 +321,6 @@ func TestMCPRBAC(t *testing.T) {
 		t.Fatal(out, err)
 	}
 	allowed := map[string]string{
-		"models": "ai.aenix.io", "usagepolicies": "ai.aenix.io",
 		"events": "", "resourcequotas": "", "persistentvolumeclaims": "",
 		"postgreses": "apps.cozystack.io", "redises": "apps.cozystack.io", "kuberneteses": "apps.cozystack.io", "kubernetesnodeses": "apps.cozystack.io",
 		"kafkas": "apps.cozystack.io", "rabbitmqs": "apps.cozystack.io", "mysqls": "apps.cozystack.io", "clickhouses": "apps.cozystack.io",
@@ -578,5 +577,15 @@ func TestChangeChartGitOpsDefaultsOnReusedValues(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Fatalf("gitops source lacks %s", want)
 		}
+	}
+}
+
+func TestMCPPublicAIEndpoint(t *testing.T) {
+	out, err := render(t, "aep-mcp", append(mcpValues(), "aiApiUrl=https://ai.example")...)
+	if err != nil {
+		t.Fatal(out, err)
+	}
+	if !strings.Contains(out, "--ai-api-url=https://ai.example") {
+		t.Fatal("public AI endpoint flag absent")
 	}
 }

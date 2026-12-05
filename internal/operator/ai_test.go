@@ -3,9 +3,11 @@ package operator
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,8 +15,10 @@ import (
 	api "github.com/tym83/aep/api/v1alpha1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
+	ktesting "k8s.io/client-go/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -52,11 +56,11 @@ func TestAIProvisioning(t *testing.T) {
 		if u.GetAnnotations()["ai.aenix.io/managed-by"] != "gitops" || u.GetLabels()[OwnerLabel] != string(s.o.UID) {
 			t.Fatal(u)
 		}
-		cm, err := s.r.Management.get(context.Background(), "v1", "configmaps", ns, "aep-ai-desired")
+		cm, err := s.r.Management.get(context.Background(), aiAPI, "aiorganizationpolicies", ns, "default")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(hrField(t, cm, "data", "policy.json").(string), `"version":"aep.ai/v1"`) {
+		if hrField(t, cm, "spec", "contentLogging") != "off" || cm.GetAnnotations()["ai.aenix.io/managed-by"] != "gitops" {
 			t.Fatal(cm)
 		}
 	}
@@ -210,7 +214,7 @@ func TestAIBootstrapReadinessBindsDefaultsAndEnrollment(t *testing.T) {
 	}
 	enrollment := obj("v1", "ConfigMap", s.aiBootstrapNamespace(), "tenant-acme-prod", nil)
 	hash := sha256.Sum256([]byte("enrollment-v1\x00defaults-v1"))
-	enrollment.SetAnnotations(map[string]string{"ai.aenix.io/bootstrap-state": "Ready", "ai.aenix.io/bootstrap-observed-config": fmt.Sprintf("%x", hash)})
+	enrollment.SetAnnotations(map[string]string{"ai.aenix.io/bootstrap-state": "Ready", "ai.aenix.io/bootstrap-observed-config": hex.EncodeToString(hash[:])})
 	if ready, err := s.aiBootstrapReady(ctx, enrollment, "enrollment-v1"); err != nil || !ready {
 		t.Fatalf("ready=%v %v", ready, err)
 	}
@@ -223,5 +227,117 @@ func TestAIBootstrapReadinessBindsDefaultsAndEnrollment(t *testing.T) {
 	}
 	if ready, err := s.aiBootstrapReady(ctx, enrollment, "enrollment-v1"); err != nil || ready {
 		t.Fatalf("stale defaults ready=%v %v", ready, err)
+	}
+}
+
+func TestAIGatewayEnforcedGeneration(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		observed, condition int64
+		status              string
+		deleting, want      bool
+	}{
+		{"current", 2, 2, "True", false, true},
+		{"stale status", 1, 2, "True", false, false},
+		{"stale condition", 2, 1, "True", false, false},
+		{"denied", 2, 2, "False", false, false},
+		{"deleting", 2, 2, "True", true, false},
+		{"unknown", 2, 2, "Unknown", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := obj(aiAPI, "AIOrganizationPolicy", "tenant-acme-prod", "default", nil)
+			o.SetGeneration(2)
+			if tc.deleting {
+				now := metav1.Now()
+				o.SetDeletionTimestamp(&now)
+			}
+			o.Object["status"] = M{"observedGeneration": tc.observed, "conditions": []any{M{"type": "Enforced", "status": tc.status, "observedGeneration": tc.condition}}}
+			if got := aiGatewayEnforced(o); got != tc.want {
+				t.Fatalf("got %v", got)
+			}
+		})
+	}
+}
+
+func TestAIGatewaySpecMapping(t *testing.T) {
+	a := &api.AISpec{ExternalProviders: []string{"approved-provider"}, Guardrails: api.AIGuardrails{Policy: "bank"}, ContentLogging: "hashed", DedicatedGateway: true}
+	tier := api.AITierSpec{Models: api.AIModels{Allowed: []string{"model"}, RequireSigned: true, RequireApproved: true, MaxRiskClass: "high"}}
+	spec := aiGatewaySpec(a, tier)
+	raw, _ := json.Marshal(spec)
+	for _, expected := range []string{`"maxDataClassification":"public"`, `"failMode":"closed"`, `"dedicatedGateway":true`, `"names":["model"]`, `"requireApproved":true`, `"requireSigned":true`} {
+		if !strings.Contains(string(raw), expected) {
+			t.Fatalf("missing %s: %s", expected, raw)
+		}
+	}
+}
+
+func TestAIReadyAfterBothTiersEnforce(t *testing.T) {
+	ctx := context.Background()
+	s := aiSession(t)
+	if err := s.ai(ctx); err == nil {
+		t.Fatal("missing acknowledgement accepted")
+	}
+	for _, tier := range Tiers(s.o) {
+		ns := TenantNamespace(s.o.Name, tier)
+		enrollment, _ := s.r.Management.get(ctx, "v1", "configmaps", s.aiBootstrapNamespace(), ns)
+		config, _, _ := unstructured.NestedString(enrollment.Object, "data", "config.json")
+		hash := sha256.Sum256([]byte(config + "\x00"))
+		annotations := enrollment.GetAnnotations()
+		annotations["ai.aenix.io/bootstrap-state"] = "Ready"
+		annotations["ai.aenix.io/bootstrap-observed-config"] = hex.EncodeToString(hash[:])
+		enrollment.SetAnnotations(annotations)
+		if _, err := s.r.Management.resource("v1", "configmaps", enrollment.GetNamespace()).Update(ctx, enrollment, metav1.UpdateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		p, _ := s.r.Management.get(ctx, aiAPI, "aiorganizationpolicies", ns, "default")
+		p.SetGeneration(1)
+		p.Object["status"] = M{"observedGeneration": int64(1), "conditions": []any{M{"type": "Enforced", "status": "True", "observedGeneration": int64(1)}}}
+		if _, err := s.r.Management.resource(aiAPI, "aiorganizationpolicies", ns).Update(ctx, p, metav1.UpdateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The dynamic fake does not implement SSA. Preserve the already-created spec/status.
+	c := s.r.Management.Dynamic.(*dynamicfake.FakeDynamicClient)
+	c.PrependReactor("patch", "*", func(a ktesting.Action) (bool, runtime.Object, error) {
+		patch := a.(ktesting.PatchAction)
+		o, err := c.Tracker().Get(a.GetResource(), a.GetNamespace(), patch.GetName())
+		return true, o, err
+	})
+	_, err := s.r.runSteps(ctx, s.o, []reconcileStep{{name: AICondition, run: s.ai}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	condition := meta.FindStatusCondition(s.o.Status.Conditions, AICondition)
+	if condition == nil || condition.Status != metav1.ConditionTrue || condition.ObservedGeneration != s.o.Generation {
+		t.Fatalf("%+v", condition)
+	}
+}
+
+func TestAITierGatewayURL(t *testing.T) {
+	if got := aiTierGatewayURL("https://ai.{org}-{tier}.example/v1", "acme", "prod"); got != "https://ai.acme-prod.example/v1" {
+		t.Fatal(got)
+	}
+}
+
+func TestAIOrganizationPolicyWireContract(t *testing.T) {
+	s := aiSession(t)
+	_ = s.ai(context.Background())
+	p, err := s.r.Management.get(context.Background(), aiAPI, "aiorganizationpolicies", TenantNamespace(s.o.Name, "prod"), "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path := os.Getenv("AEP_ORGANIZATION_POLICY_FIXTURE"); path != "" {
+		raw, err := json.Marshal(p.Object)
+		if err != nil {
+			t.Fatal(err)
+		}
+		root, err := os.OpenRoot(filepath.Dir(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer root.Close()
+		if err := root.WriteFile(filepath.Base(path), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

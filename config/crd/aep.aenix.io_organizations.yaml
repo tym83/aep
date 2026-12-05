@@ -732,8 +732,7 @@
                                     "enum": [
                                       "minimal",
                                       "limited",
-                                      "high",
-                                      "unacceptable"
+                                      "high"
                                     ]
                                   }
                                 }
@@ -780,8 +779,7 @@
                                     "enum": [
                                       "minimal",
                                       "limited",
-                                      "high",
-                                      "unacceptable"
+                                      "high"
                                     ]
                                   }
                                 }
