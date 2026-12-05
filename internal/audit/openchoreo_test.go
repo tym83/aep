@@ -45,11 +45,14 @@ func TestRecentDropsOverlapDuplicates(t *testing.T) {
 }
 
 func TestFollowStopsWithContext(t *testing.T) {
+	// The fake clientset is built before the clock starts: building it takes
+	// seconds under the race detector, which is not what this test measures.
+	c := fakeClient()
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	done := make(chan struct{})
 	go func() {
-		FollowOpenChoreoAudit(ctx, fakeClient(), "ns", "app=api", "api", "openchoreo", time.Minute, nil)
+		FollowOpenChoreoAudit(ctx, c, "ns", "app=api", "api", "openchoreo", time.Minute, nil)
 		close(done)
 	}()
 	select {

@@ -1,0 +1,35 @@
+# agent-proof gate. This file is a gate file: changing it needs owner approval.
+name: agent-proof
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  pull_request_review:
+    types: [submitted, dismissed]
+permissions: {}
+jobs:
+  go:
+    permissions: {contents: read}
+    uses: tym83/agent-proof/.github/workflows/go.yml@5583b0ebf2e1b241ada54df3623ebbbe07bc5b05 # v0.3.0
+    with:
+      # Lint only the lines a pull request changes while the existing code
+      # is brought in line with the agent-proof config.
+      lint-new-only: true
+      # The tests render charts with Helm, so they need the setup of the test
+      # job in ci.yml: Helm 3.17.3, the gitlab chart dependency and the staged
+      # fleet charts. Setup output goes to stderr; stdout carries the events.
+      test-command: >-
+        set -e;
+        curl -fsSL https://get.helm.sh/helm-v3.17.3-linux-amd64.tar.gz | tar -xz -C "$RUNNER_TEMP" linux-amd64/helm;
+        export PATH="$RUNNER_TEMP/linux-amd64:$PATH";
+        helm repo add gitlab https://charts.gitlab.io >&2;
+        helm dependency build charts/aep-gitlab >&2;
+        sh charts/aep-operator/fleet-stage.sh "$RUNNER_TEMP/fleet-charts" >&2;
+        AEP_FLEET_CHART_TEST_DIR="$RUNNER_TEMP/fleet-charts" go test -race -shuffle=on -json ./...
+  verdict:
+    name: agent-proof
+    needs: [go]
+    if: ${{ always() }}
+    permissions: {contents: read, pull-requests: read, actions: read}
+    uses: tym83/agent-proof/.github/workflows/acceptance.yml@5583b0ebf2e1b241ada54df3623ebbbe07bc5b05 # v0.3.0
+    with:
+      go-tests: agent-proof-go-tests
