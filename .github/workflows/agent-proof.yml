@@ -14,6 +14,17 @@ jobs:
       # Lint only the lines a pull request changes while the existing code
       # is brought in line with the agent-proof config.
       lint-new-only: true
+      # The tests render charts with Helm, so they need the setup of the test
+      # job in ci.yml: Helm 3.17.3, the gitlab chart dependency and the staged
+      # fleet charts. Setup output goes to stderr; stdout carries the events.
+      test-command: >-
+        set -e;
+        curl -fsSL https://get.helm.sh/helm-v3.17.3-linux-amd64.tar.gz | tar -xz -C "$RUNNER_TEMP" linux-amd64/helm;
+        export PATH="$RUNNER_TEMP/linux-amd64:$PATH";
+        helm repo add gitlab https://charts.gitlab.io >&2;
+        helm dependency build charts/aep-gitlab >&2;
+        sh charts/aep-operator/fleet-stage.sh "$RUNNER_TEMP/fleet-charts" >&2;
+        AEP_FLEET_CHART_TEST_DIR="$RUNNER_TEMP/fleet-charts" go test -race -shuffle=on -json ./...
   verdict:
     name: agent-proof
     needs: [go]
