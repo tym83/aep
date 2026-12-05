@@ -409,6 +409,9 @@ type NodeOutput struct {
 	Node   string
 	State  string // completed, failed, timeout
 	Output []byte
+	// Message explains a node that did not complete, e.g. the benchmark
+	// pod's waiting reason; empty falls back to a generic message.
+	Message string
 }
 
 // NormalizeCIS turns per-node kube-bench outputs into one run. Sections 1-3
@@ -424,6 +427,9 @@ func NormalizeCIS(id, tier, benchmark, scannerVersion string, started, completed
 		res := NodeResult{Name: n.Node, State: n.State}
 		if n.State != "completed" {
 			res.Message = "benchmark job did not complete"
+			if n.Message != "" {
+				res.Message = clip(n.Message)
+			}
 			run.Nodes = append(run.Nodes, res)
 			continue
 		}

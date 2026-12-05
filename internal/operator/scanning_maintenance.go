@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"time"
 
 	api "github.com/tym83/aep/api/v1alpha1"
 	"github.com/tym83/aep/internal/compliance"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -23,6 +25,8 @@ const (
 	scanCollectInterval = 5 * time.Minute
 	// cisRunDeadline bounds one benchmark run; unfinished nodes time out.
 	cisRunDeadline = 15 * time.Minute
+	// cisFailedRetry is the wait before a failed run is repeated.
+	cisFailedRetry = time.Hour
 	// kubeBenchLogLimit bounds one node's benchmark output.
 	kubeBenchLogLimit = int64(4 << 20)
 	runLabel          = "aep.aenix.io/compliance-run"
@@ -213,7 +217,13 @@ func cisDue(prev compliance.CISSummary, spec *api.CISScanSpec, now time.Time) bo
 	if len(prev.Runs) == 0 {
 		return true
 	}
-	return now.Sub(prev.Runs[0].StartedAt) >= CISSchedule(spec)
+	every := CISSchedule(spec)
+	if prev.Runs[0].State == compliance.StateFailed {
+		// A run that assessed no node is retried soon instead of leaving the
+		// tier without benchmark results for a whole schedule period.
+		every = min(every, cisFailedRetry)
+	}
+	return now.Sub(prev.Runs[0].StartedAt) >= every
 }
 
 // workerNodes lists the tier's worker nodes. Kamaji hosts the control plane
@@ -340,14 +350,57 @@ func (s *session) collectRun(ctx context.Context, c *Cluster, tier string, activ
 			}
 			outputs = append(outputs, compliance.NodeOutput{Node: node, State: "completed", Output: out})
 		case j.Status.Failed > 0:
-			outputs = append(outputs, compliance.NodeOutput{Node: node, State: "failed"})
+			outputs = append(outputs, compliance.NodeOutput{Node: node, State: "failed", Message: s.jobDiagnosis(ctx, c, j)})
 		case expired:
-			outputs = append(outputs, compliance.NodeOutput{Node: node, State: "timeout"})
+			outputs = append(outputs, compliance.NodeOutput{Node: node, State: "timeout", Message: s.jobDiagnosis(ctx, c, j)})
 		default:
 			return compliance.CISRun{}, false, nil
 		}
 	}
 	return compliance.NormalizeCIS(active.ID, tier, active.Benchmark, KubeBenchVersion, active.StartedAt, now, outputs), true, nil
+}
+
+// jobDiagnosis describes why a benchmark job did not complete: the job
+// failure condition, the pod phase and container state, and the last lines
+// of its output. It is best effort and never fails the run.
+func (s *session) jobDiagnosis(ctx context.Context, c *Cluster, j batchv1.Job) string {
+	parts := []string{}
+	for _, cond := range j.Status.Conditions {
+		if cond.Status == corev1.ConditionTrue && (cond.Type == batchv1.JobFailed || cond.Type == batchv1.JobFailureTarget) && cond.Reason != "" {
+			parts = append(parts, "job "+cond.Reason)
+			break
+		}
+	}
+	pods, err := c.Kube.CoreV1().Pods(ScanningNamespace).List(ctx, metav1.ListOptions{LabelSelector: "job-name=" + j.Name})
+	switch {
+	case err != nil:
+		parts = append(parts, "pods unavailable: "+err.Error())
+	case len(pods.Items) == 0:
+		parts = append(parts, "no benchmark pod was created")
+	default:
+		p := pods.Items[0]
+		parts = append(parts, "pod "+string(p.Status.Phase))
+		for _, cond := range p.Status.Conditions {
+			if cond.Type == corev1.PodScheduled && cond.Status != corev1.ConditionTrue && cond.Message != "" {
+				parts = append(parts, "unscheduled: "+cond.Message)
+			}
+		}
+		for _, cs := range p.Status.ContainerStatuses {
+			if w := cs.State.Waiting; w != nil {
+				parts = append(parts, strings.TrimSpace("waiting "+w.Reason+": "+w.Message))
+			}
+			if t := cs.State.Terminated; t != nil {
+				parts = append(parts, fmt.Sprintf("exited %d %s", t.ExitCode, t.Reason))
+			}
+		}
+		if p.Status.Phase == corev1.PodRunning || p.Status.Phase == corev1.PodFailed {
+			lines := int64(3)
+			if b, err := c.Kube.CoreV1().Pods(ScanningNamespace).GetLogs(p.Name, &corev1.PodLogOptions{Container: "kube-bench", TailLines: &lines}).DoRaw(ctx); err == nil && len(strings.TrimSpace(string(b))) > 0 {
+				parts = append(parts, "output: "+strings.Join(strings.Fields(string(b)), " "))
+			}
+		}
+	}
+	return strings.Join(parts, "; ")
 }
 
 func (s *session) jobOutput(ctx context.Context, c *Cluster, job string) ([]byte, error) {
