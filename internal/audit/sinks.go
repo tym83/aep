@@ -167,8 +167,37 @@ func (s Syslog) Send(ctx context.Context, events []Event) error {
 			return e
 		}
 	}
-	return nil
+	return confirmSyslog(c)
 }
+
+// confirmSyslog closes the sending side and waits for the receiver to close
+// its side. Syslog over TCP has no acknowledgement, so a successful write only
+// means the bytes reached the local socket buffer: a receiver that is
+// restarting resets the connection and the batch would be acknowledged in the
+// queue and lost. A reset or an error before the receiver closes is reported
+// so that the batch is sent again; a receiver that keeps the connection open
+// past the deadline is accepted as before.
+func confirmSyslog(c net.Conn) error {
+	tc, ok := c.(*tls.Conn)
+	if !ok {
+		return nil
+	}
+	if e := tc.CloseWrite(); e != nil {
+		return e
+	}
+	if e := c.SetReadDeadline(time.Now().Add(syslogConfirmWait)); e != nil {
+		return e
+	}
+	_, e := io.Copy(io.Discard, c)
+	var ne net.Error
+	if e == nil || errors.Is(e, io.EOF) || (errors.As(e, &ne) && ne.Timeout()) {
+		return nil
+	}
+	return e
+}
+
+// syslogConfirmWait bounds the wait for the receiver to close the connection.
+var syslogConfirmWait = 10 * time.Second
 
 // RFC5424 permits at most six fractional digits in the header timestamp.
 // Preserve the original precision in the JSON message and thus its chain hash.
