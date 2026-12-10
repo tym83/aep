@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -222,6 +223,47 @@ func TestSyslogTLSFailure(t *testing.T) {
 	err := (Syslog{Address: strings.TrimPrefix(srv.URL, "https://"), TLS: &tls.Config{MinVersion: tls.VersionTLS12}}).Send(context.Background(), []Event{event()})
 	if err == nil {
 		t.Fatal("untrusted certificate accepted")
+	}
+}
+func TestSyslogConfirmsDelivery(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	cert := srv.TLS.Certificates[0]
+	srv.Close()
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{cert}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	mode := make(chan string, 2)
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			switch <-mode {
+			case "read":
+				_, _ = io.Copy(io.Discard, c)
+				c.Close()
+			case "reset":
+				buf := make([]byte, 1)
+				_, _ = c.Read(buf)
+				// A receiver killed mid-stream resets the connection without
+				// a TLS close_notify.
+				raw := c.(*tls.Conn).NetConn().(*net.TCPConn)
+				_ = raw.SetLinger(0)
+				_ = raw.Close()
+			}
+		}
+	}()
+	sink := Syslog{Address: ln.Addr().String(), TLS: &tls.Config{InsecureSkipVerify: true}}
+	mode <- "read"
+	if err := sink.Send(context.Background(), []Event{event()}); err != nil {
+		t.Fatalf("delivered batch reported as failed: %v", err)
+	}
+	mode <- "reset"
+	if err := sink.Send(context.Background(), []Event{event(), event(), event()}); err == nil {
+		t.Fatal("reset connection reported as delivered")
 	}
 }
 func TestNormalizeChangeEvidence(t *testing.T) {
