@@ -214,7 +214,7 @@ it('confines AI proxy routes, forwards the user token and omits key material', a
   const upstream = jest.fn().mockResolvedValue(
     new Response(
       JSON.stringify({
-        items: [
+        object: 'list', organization: 'acme', tier: 'prod', data: [
           {
             metadata: { name: 'app-key' },
             status: { phase: 'Active', key: 'status-secret' },
@@ -243,7 +243,7 @@ it('confines AI proxy routes, forwards the user token and omits key material', a
     upstream.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
-          items: [{ metadata: { name: 'item' }, key: 'secret-material' }],
+          object: 'list', organization: 'acme', tier: 'prod', data: [{ metadata: { name: 'item' }, key: 'secret-material' }],
         }),
         { status: 200 },
       ),
@@ -284,4 +284,15 @@ it('confines AI proxy routes, forwards the user token and omits key material', a
     ).status,
   ).toBe(400);
   expect(upstream).not.toHaveBeenCalled();
+});
+
+
+it('rejects foreign AI envelopes and unsafe configured origins', async () => {
+  const upstream = jest.fn().mockResolvedValue(new Response(JSON.stringify({object: 'list', organization: 'other', tier: 'prod', data: []}), {status: 200}));
+  for (const aiApiUrl of ['https://ai.example', 'http://ai.example', 'https://user:password@ai.example']) {
+    const app = express().use(createRouter({readApiUrl: 'http://read', changeApiUrl: 'http://change', aiApiUrl, fetch: upstream}));
+    const response = await request(app).get('/v1/organizations/acme/ai/models?tier=prod').set('x-openchoreo-token', 'user');
+    expect(response.status).toBe(502);
+  }
+  expect(upstream).toHaveBeenCalledTimes(1);
 });

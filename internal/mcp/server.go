@@ -24,14 +24,23 @@ import (
 
 var organizations = schema.GroupVersionResource{Group: "aep.aenix.io", Version: "v1alpha1", Resource: "organizations"}
 
+const (
+	clusterHealthTool       = "cluster_health"
+	infraChangesTool        = "infra_changes"
+	managedServiceStateTool = "managed_service_state"
+	quotaDenialsTool        = "quota_and_denials"
+)
+
 type Config struct {
 	RedactPatterns                       []string
 	MaxRows, MaxBytes, RequestsPerMinute int
 	MetricsURL                           string
+	AIAPIURL                             string
 }
 type Server struct {
 	redactPatterns []*regexp.Regexp
 	Client         dynamic.Interface
+	aiClient       *http.Client
 	verifier       authn.Verifier
 	config         Config
 	mu             sync.Mutex
@@ -42,8 +51,10 @@ type bucket struct {
 	touched time.Time
 }
 type scope struct {
-	org   string
-	tiers []string
+	org    string
+	tiers  []string
+	token  string
+	aiOnly bool
 }
 type contextKey struct{}
 type Args struct {
@@ -84,7 +95,7 @@ func New(c dynamic.Interface, v authn.Verifier, cfg Config) (*Server, error) {
 }
 func (s *Server) Handler() http.Handler {
 	server := sdk.NewServer(&sdk.Implementation{Name: "cozystack-mcp", Version: "0.1.0"}, nil)
-	for _, name := range []string{"infra_changes", "managed_service_state", "cluster_health", "quota_and_denials", "ai_usage", "model_status"} {
+	for _, name := range []string{infraChangesTool, managedServiceStateTool, clusterHealthTool, quotaDenialsTool, aiUsageTool, modelStatusTool} {
 		sdk.AddTool(server, &sdk.Tool{Name: name, Description: descriptions[name], Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}}, func(ctx context.Context, _ *sdk.CallToolRequest, a Args) (*sdk.CallToolResult, Evidence, error) {
 			out, err := s.query(ctx, name, a)
 			return nil, out, err
@@ -118,14 +129,15 @@ func (s *Server) Handler() http.Handler {
 			http.Error(w, "token must identify exactly one organization", 403)
 			return
 		}
+		sc.token = raw
 		r.Body = http.MaxBytesReader(w, r.Body, 65536)
 		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), contextKey{}, sc)))
 	})
 }
 
 var descriptions = map[string]string{
-	"ai_usage":              "Read tier AI usage policy status and monthly budget; no key material.",
-	"model_status":          "Read model lifecycle status in an organization tier; service optionally selects an exact model name.",
+	aiUsageTool:             "Read current-month token totals from the organization API; no key material.",
+	modelStatusTool:         "Read model lifecycle status in an organization tier; service optionally selects an exact model name.",
 	"infra_changes":         "Infrastructure release history and events, newest first. since/until are RFC3339; default last 24 hours. Historical specs are not stored in HelmRelease status.",
 	"managed_service_state": "Service evidence; service is tier/kind/name, e.g. nonprod/Postgres/orders. Name is an exact application name or an OpenChoreo resource name; matches include project/environment. Includes conditions, bridge references, backups and optional PVC usage.",
 	"cluster_health":        "Tenant control plane, VM and node-group conditions and quotas. tier is required. Physical host data is never exposed.",
@@ -162,6 +174,7 @@ func (s *Server) resolve(ctx context.Context, id *authn.Identity) (scope, error)
 		return scope{}, fmt.Errorf("organization registry exceeds limit")
 	}
 	memberships := authn.Memberships(id.Groups, []string{"developer", "platform", "admin", "auditor"})
+	aiMemberships := authn.Memberships(id.Groups, []string{"approver", "finance"})
 	matches := map[string]scope{}
 	for _, o := range list.Items {
 		name := o.GetName()
@@ -169,12 +182,12 @@ func (s *Server) resolve(ctx context.Context, id *authn.Identity) (scope, error)
 			continue
 		}
 		matched := id.ClientID == "aep-"+name+"-sre-agent" || len(memberships[name]) > 0
-		if matched {
+		if matched || len(aiMemberships[name]) > 0 {
 			var org api.Organization
 			if err := runtime.DefaultUnstructuredConverter.FromUnstructured(o.Object, &org); err != nil {
 				continue
 			}
-			sc := scope{org: name, tiers: operator.Tiers(&org)}
+			sc := scope{org: name, tiers: operator.Tiers(&org), aiOnly: !matched}
 			matches[name] = sc
 		}
 	}

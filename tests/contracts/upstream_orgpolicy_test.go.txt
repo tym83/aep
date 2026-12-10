@@ -1,0 +1,26 @@
+package orgpolicy
+
+import (
+ "bytes"
+ "context"
+ "encoding/json"
+ "os"
+ "testing"
+ ai "github.com/tym83/cozyai/api/v1alpha1"
+ "k8s.io/apimachinery/pkg/runtime"
+ "sigs.k8s.io/controller-runtime/pkg/client/fake"
+)
+
+func TestAEPOrganizationPolicyContract(t *testing.T) {
+ raw,err:=os.ReadFile(os.Getenv("AEP_ORGANIZATION_POLICY_FIXTURE"));if err!=nil{t.Fatal(err)}
+ var p ai.AIOrganizationPolicy
+ decoder:=json.NewDecoder(bytes.NewReader(raw));decoder.DisallowUnknownFields()
+ if err:=decoder.Decode(&p);err!=nil{t.Fatal(err)}
+ if p.Name!="default" || p.Namespace!="tenant-acme-prod" || p.Spec.ContentLogging!="off" || p.Spec.ModelRequirements.MaxRiskClass!="minimal" || p.Annotations["ai.aenix.io/managed-by"]!="gitops" {t.Fatalf("unexpected AEP policy: %+v",p)}
+ scheme:=runtime.NewScheme();if err:=ai.AddToScheme(scheme);err!=nil{t.Fatal(err)}
+ c:=fake.NewClientBuilder().WithScheme(scheme).WithObjects(&p).Build()
+ evaluator:=Evaluator{Reader:c}
+ loaded,err:=evaluator.Load(context.Background(),p.Namespace)
+ if err!=nil || loaded==nil {t.Fatalf("actual gateway policy load: %v",err)}
+ if _,err:=evaluator.Load(context.Background(),"tenant-other-prod");err==nil {t.Fatal("missing foreign policy accepted")}
+}

@@ -1,5 +1,8 @@
 # Copy to a private file. All addresses below are deliberately non-routable.
 endpoints:
+  # Enable with AI fixtures below; these endpoints have different authentication/RBAC contracts.
+  # ai: https://ai.example.invalid
+  # aiKubernetes: https://management-api.example.invalid
   read: https://read.example.invalid
   change: https://change.example.invalid
   openchoreo: https://openchoreo.example.invalid

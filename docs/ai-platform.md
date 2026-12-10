@@ -1,9 +1,8 @@
 # AI platform integration
 
-The enterprise AI integration is under development. The organization API,
-AI audit receiver, read-only MCP tools, meter adapter and portal views are implemented. Tier bootstrap enrollment, UsagePolicy, bridge claims and governed lifecycle
-changes are connected. Gateway organization policy and two governance operations
-remain integration gaps; `AIReady` deliberately stays Pending.
+AEP integrates cozyai tier policy, budgets, bridge keys, nine governed AI operations,
+audit, costs, portal inventory and read-only MCP tools. Requires cozyai's
+[organization contract](https://github.com/tym83/cozyai/blob/966e3bcca212d90791099896aecd86ee55fe8134/docs/contracts.md#aep-organization-policy-and-inventory-contract).
 
 ## Organization policy
 
@@ -19,11 +18,11 @@ spec:
       nonprod:
         gpu: {h100-sim: 2}
         tokensMonthly: "500.00"
-        models: {requireApproved: false, requireSigned: false, maxRiskClass: limited}
+        models: {allowed: [approved-model], requireApproved: false, requireSigned: false, maxRiskClass: limited}
       prod:
         gpu: {h100-sim: 3}
         tokensMonthly: "2000.00"
-        models: {requireApproved: true, requireSigned: true, maxRiskClass: high}
+        models: {allowed: [approved-model], requireApproved: true, requireSigned: true, maxRiskClass: high}
     externalProviders: []
     guardrails: {policy: default-bank, failMode: closed}
     contentLogging: hashed
@@ -58,28 +57,28 @@ batches. Delivery remains at least once with stable event IDs.
 
 ## MCP
 
-`ai_usage` reads UsagePolicy status and its configured currency and budget.
-`model_status` reads Model lifecycle conditions. Both require `org` and `tier`
-(`nonprod` or `prod`); `model_status` optionally accepts an exact model name in
-`service`. The existing token-to-organization binding, output limits and
-redaction apply. Neither tool reads APIKeys or Secrets. The MCP tier role grants
-only `get` and `list` on `ai.aenix.io` models and usagepolicies.
+`ai_usage` reads current UTC-month token totals by model/batch from the public
+organization API. Its numeric fields are `inputCount`, `outputCount` and
+`cachedInputCount` (token counts); these names avoid credential redaction.
+`model_status` reads model phase, digest and observed generation. Both require
+`org` and `tier`; optional `service` selects one model. Set the MCP chart's
+`aiApiUrl` (binary `--ai-api-url`) to a public HTTPS origin. The authenticated
+caller token is forwarded without persistence or service-token substitution.
+Configure a user-token audience accepted by both MCP and cozyai. Service-account
+identities do not gain inventory access. Output limits/redaction still apply;
+redirects, mismatched response scopes and oversized responses fail closed.
+Direct AI CRD read permissions are disabled by default.
 
 ## Portal contract
 
-The five read-only pages are `/aep/ai/models`, `/aep/ai/endpoints`,
-`/aep/ai/keys`, `/aep/ai/systems` and `/aep/ai/evaluations`. Set the backend-only
-`aep.aiApiUrl` to the cozyai organization API. The proxy forwards the user's
-identity-provider token to `GET /v1/organizations/{org}/ai/{resource}?tier=...`;
-it never substitutes a service credential. The upstream must authorize the
-organization and tier and return an `items` array. Each item has
-`metadata.name` and optional `status.phase` or `status.state`. The proxy
-projects only these fields and does not expose key material. Unconfigured
-upstreams return 503. Other AI routes and all mutations are denied.
-
-The organization API adapter in cozyai is a required integration dependency;
-these pages have not yet been validated against a running cozyai installation.
-
+The five read-only pages are `/aep/ai/{models,endpoints,keys,systems,evaluations}`.
+Set backend-only `aep.aiApiUrl` to the cozyai HTTPS origin. The proxy forwards
+the user's token to `GET /v1/organizations/{org}/ai/{resource}?tier=...` and
+validates `{object:"list", organization, tier, data}`. It maps `data` to the
+portal's `items` and projects only display fields, never key material. Missing
+configuration returns 503; mutations and unlisted routes are denied.
+Cozyai grants developer/platform/approver inventory reads, auditor only systems
+and evaluations, and finance only usage. A global admin group grants no access.
 
 ## Cost collector
 
@@ -109,9 +108,12 @@ live end-to-end test.
 The operator now delivers each configured tier's `UsagePolicy/default` with the
 active AEP RateCard currency, a monthly token budget and a 100% `block-new`
 threshold. It refuses to adopt policies owned by another administrator. A
-versioned `aep-ai-desired` ConfigMap records the remaining desired settings;
-it is not a gateway policy and has no runtime consumer yet. `AIReady` remains
-False/Pending until bootstrap is ready and gateway policy integration is implemented.
+namespaced `AIOrganizationPolicy/default` replaces the inert `aep-ai-desired`
+ConfigMap. Only the gateway writes its status. AIReady requires bootstrap Ready
+with the current enrollment/defaults hash and, for every configured tier,
+`status.observedGeneration == metadata.generation` plus `Enforced=True` with
+that same `observedGeneration`. Missing, stale, deleting or denied policies stay
+Pending. The old inert ConfigMap can be removed after migration.
 Other organization steps continue, but the organization stays Pending. With no
 `spec.ai`, this step does not contact cozyai and succeeds.
 
@@ -211,8 +213,7 @@ with `nominal == hard == spec.ai.tiers.<tier>.gpu[class]`. Chart pins and public
 meter configuration inherit provider-owned `cozyai-bootstrap-defaults`.
 Bootstrap resolves the AEP apps cluster and owns remote Kueue/ResourceQuota;
 AEP never writes competing queues. GPUClass remains the provider hardware
-catalog. AIReady waits for `ai.aenix.io/bootstrap-state: Ready`, and still stays
-Pending until the gateway organization-policy integration exists.
+catalog. AIReady waits for bootstrap and current gateway enforcement.
 
 Organization teardown waits for bootstrap's enrollment finalizers before
 removing workload-cluster credentials. Retained Bucket/Qdrant apps and AI keys
@@ -226,7 +227,7 @@ The handler confines the key to the organization's selected tier, checks the
 model allowlist and token budget, and snapshots organization AI policy. It
 creates a GitOps APIKey with workload secretTarget/key `api_key` and waits for
 current Active status. It never reads or returns material. Model/provider trust
-restrictions still depend on the gateway policy integration noted above.
+restrictions are enforced by cozyai AIOrganizationPolicy admission.
 
 AI `credential-rotate` targets a retained APIKey by UID. The change controller
 resolves the tier workload cluster, requests only Secret metadata, verifies the
@@ -252,7 +253,7 @@ Reviewed head and merge result must match. Deleting a declaration never revokes
 production access. Existing keys cannot be overwritten by a new issuance change;
 use explicit revoke or rotation requests. APIKey files support those requests
 with aep.aenix.io/operation set to apikey-revoke or credential-rotate and an
-aep.aenix.io/target-uid annotation; no key material enters the generated request. InferenceEndpoint import is described below; other AI kinds remain unsupported. Flux already excludes the entire
+aep.aenix.io/target-uid annotation; no key material enters the generated request. InferenceEndpoint, Model, UsagePolicy, AIGuardrails and AISystem intents are described below. Flux already excludes the entire
 `production/` directory, so it does not contend with `aep-change`.
 
 Model promotion installs one `EvaluationSchedule` per endpoint in production,
@@ -272,7 +273,7 @@ Promotion additionally requires `aep.aenix.io/evaluation`,
 revision supplies the pinned digest, tenant Model and canary weight. The full
 reviewed spec must equal the resulting revision change; unrelated endpoint
 configuration edits are rejected at apply. The `mirror: false` export default is
-normalized. New endpoint provisioning remains outside these lifecycle handlers.
+normalized. Initial endpoint provisioning uses the explicit initial intent described below.
 
 The e2e matrix includes AI model/endpoint/key reads and creates in both tiers,
 key-material denial for every role, foreign-model invocation denial, content-log
@@ -299,18 +300,16 @@ recreation or restoration of retired revisions is offered.
 
 New key issuance (bridge and `apikey-issue`) requires `AIReady=True` for the
 Organization's current generation. A stale or pending policy cannot authorize
-new keys. Since the available cozyai branches do not yet consume the gateway
-organization settings, the integration currently keeps this gate closed. Existing
-keys are not implicitly revoked by a pending organization policy.
+new keys. Cozyai also enforces current policy on issuance and revokes denied
+projected keys; readiness alone is not authorization.
 
 Bootstrap readiness additionally checks `ai.aenix.io/bootstrap-observed-config`
 against SHA-256 of the exact enrollment `config.json`, a NUL byte, and the exact
 `cozyai-bootstrap-defaults` `defaults.json` (empty when absent). A Ready annotation
 from an older budget or defaults revision is insufficient.
 
-The public organization API adapter and effective gateway organization settings
-remain unavailable. Guardrail and content-access handlers use the pinned
-feat/guardrails contracts described below.
+Gateway organization policy, public inventory and content-access contracts are
+pinned together in the ai-contracts CI job.
 
 For Kubernetes-level GitOps protection, enable cozyai's
 `controller.gitopsWebhook` with TLS and configure its exact `trustedUsers` in the
@@ -383,7 +382,7 @@ snapshots; updates use UID/resourceVersion preconditions and field manager
 `aep-change`. Applied means the policy is persisted for request-time resolution,
 not a live inference test. Restoring a previous policy requires another approved
 change. The contract is pinned in CI to cozyai commit
-`360880b81ed7baae9501e12f043d232fab19c95e` (PR #17). Install the matching
+`966e3bcca212d90791099896aecd86ee55fe8134` (PR #20, including merged guardrails). Install the matching
 AIGuardrails service and authorizer before using it. No cozyai files were changed.
 
 
@@ -440,3 +439,35 @@ rollback schedule. It is not a 10% canary. Establish a completed production
 Evaluation baseline before the next normal promotion; that path retains canary
 weights and automatic rollback. Once Applied, this first revision is eligible
 as a previously applied rollback destination for later changes.
+
+## Policy defaults, dedicated gateways and import coverage
+
+The AEP subset maps `models.allowed` to `allowedModels.names`. Empty lists deny
+models; omitted risk defaults to minimal. Allowed risks are minimal/limited/high.
+Omitted logging defaults to off; other modes require a named guardrail policy.
+Omitted failMode defaults to closed. Legacy external-provider names map to
+`maxDataClassification: public`. Duplicate model/provider names are rejected.
+Selectors and wider external data classifications are not part of Organization.spec.ai.
+
+For `dedicatedGateway: true`, GitOps must also configure cozyai platform values
+`gateway.dedicated.tenant-<org>-<tier>.ingress` (enabled/domain/tlsSecret).
+The gateway acknowledges only the correct dedicated instance. Operator
+`aiGatewayURL` accepts `{org}` and `{tier}` placeholders, for example
+`https://ai.{org}-{tier}.example/v1`; match these hosts to the dedicated ingresses.
+AEP does not provision a second competing Helm release.
+
+Production imports cover all nine operations plus generated-key rotation:
+Model creation/retirement, ModelApproval, initial/existing InferenceEndpoint,
+APIKey generated/external material reference with restrictions and expiry,
+UsagePolicy budget, AIGuardrails policy, AISystem content-access intent.
+The full reviewed/merged declaration must match. AIOrganizationPolicy is derived
+from Organization.spec.ai and is deliberately not imported as an independent
+production writer; GPUClass is the provider catalog. EvaluationSchedule is
+created by promotion. Arbitrary object creation and manifest deletion are not
+implicit change operations. Nonprod objects use Flux directly.
+
+The role matrix uses the public API for inventory and an explicit `aiKubernetes`
+HTTPS management API endpoint for native create probes with the same OIDC user.
+Configure the installation's nonprod Kubernetes roles and production restrictions
+before live acceptance. Public write probes expect 405. No live cluster acceptance
+is claimed by a unit test or compile-only run.
